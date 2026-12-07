@@ -183,6 +183,10 @@ export function PaymentStoreDialog({ open, onClose, onExited }: DialogControl) {
  * @returns 弹窗 ID；已经打开时返回 null
  */
 export function openPaymentStore(): number | null {
+  if (studioEmbed) {
+    studioMessage("OPEN_BILLING");
+    return null;
+  }
   if (usePaymentStore.getState().dialogOpen) return null;
   return openDialog(PaymentStoreDialog, {});
 }
@@ -192,3 +196,4 @@ export function openPaymentStore(): number | null {
  * @param id openPaymentStore 返回的弹窗 ID
  */
 export const closePaymentStore = (id: number) => closeDialog(id);
+import { studioEmbed, studioMessage } from "@/utils/studio-embed";

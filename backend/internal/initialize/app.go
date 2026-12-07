@@ -432,6 +432,8 @@ func NewApp(cfg *config.Config) (*App, error) {
 		AgentProxy:          agentProxy,
 		Health:              handler.NewHealthHandler(db, rdb),
 		User:                handler.NewUserHandler(userSvc),
+		StudioSSO:           handler.NewStudioSSO(db, cache.NewRegisterCodeStore(rdb), os.Getenv("APP_STUDIO_SSO_SECRET"), cfg.JWT.Secret, cfg.JWT.Issuer),
+		StudioAdminSSO:      handler.NewStudioAdminSSO(db, cache.NewRegisterCodeStore(rdb), os.Getenv("APP_STUDIO_ADMIN_SSO_SECRET"), os.Getenv("APP_STUDIO_ADMIN_RAINMIND_USER_ID"), os.Getenv("APP_STUDIO_ADMIN_USERNAME"), cfg.JWT.Secret, cfg.JWT.Issuer),
 		Me:                  handler.NewMeHandler(meSvc),
 		CanvasProject:       handler.NewCanvasProjectHandler(canvasProjectSvc),
 		ProjectCreditUsage:  handler.NewProjectCreditUsageHandler(service.NewProjectCreditUsageService(repository.NewProjectCreditUsageRepository(db, cfg.Canvas.CollaborationEnabled))),

@@ -203,7 +203,7 @@ const ERR_INSUFFICIENT_CREDITS = 40001;
  * 弹窗组件在使用处按需加载，避免请求层、store 在加载时就拉进整个商城界面。
  */
 registerErrorAction(ERR_INSUFFICIENT_CREDITS, () =>
-  usePaymentStore.getState().store?.enabled
+  studioEmbed || usePaymentStore.getState().store?.enabled
     ? {
         label: "去充值",
         onClick: () =>
@@ -211,3 +211,4 @@ registerErrorAction(ERR_INSUFFICIENT_CREDITS, () =>
       }
     : null,
 );
+import { studioEmbed } from "@/utils/studio-embed";

@@ -4,7 +4,7 @@
  * 窗口被拦截时 go 返回 false，调用方改成在当前页跳转。
  */
 export function openCanvasWindow() {
-  const win = window.open("", "_blank");
+  const win = studioEmbed ? null : window.open("", "_blank");
   /** 新窗口不该能反过来操作这个页面；这里不能用 noopener 特性，那样拿不到窗口引用 */
   if (win) win.opener = null;
   return {
@@ -20,3 +20,4 @@ export function openCanvasWindow() {
     },
   };
 }
+import { studioEmbed } from "@/utils/studio-embed";

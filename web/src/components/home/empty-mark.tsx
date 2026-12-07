@@ -24,9 +24,10 @@ export function EmptyMark({
         className,
       )}
     >
-      <Logo size={72} className="text-foreground/20 mb-2.5" />
+      {!studioEmbed && <Logo size={72} className="text-foreground/20 mb-2.5" />}
       <b className="text-foreground text-sm font-medium">{title}</b>
       {hint && <span>{hint}</span>}
     </div>
   );
 }
+import { studioEmbed } from "@/utils/studio-embed";

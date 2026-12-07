@@ -32,6 +32,7 @@ import { ProjectCreditUsagePill } from "@/components/project-credit-usage";
 import { UserAvatar } from "@/components/user-avatar";
 import { cn } from "@/lib/utils";
 import { openPaymentStore } from "@/components/payment/payment-dialog";
+import { studioEmbed } from "@/utils/studio-embed";
 import { useCreditsStore } from "@/store/credits";
 import { useHasPendingOrder, usePaymentEnabled } from "@/store/payment";
 import { useMeStore } from "@/store/me";
@@ -211,6 +212,8 @@ export function CanvasAccountToolbar({
   const me = useMeStore((state) => state.me);
   const username = displayName(me) || tokenUsername;
   const showAdmin = useCanEnterAdmin();
+
+  if (studioEmbed) return null;
 
   return (
     <div data-canvas-account-toolbar className="contents">

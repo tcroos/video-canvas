@@ -14,7 +14,9 @@ import (
 type Handlers struct {
 	Health        *handler.HealthHandler
 	User          *handler.UserHandler
-	Me            *handler.MeHandler // 个人中心：资料、头像、改密码、统计、热力图、积分流水
+	StudioSSO      gin.HandlerFunc
+	StudioAdminSSO gin.HandlerFunc
+	Me             *handler.MeHandler // 个人中心：资料、头像、改密码、统计、热力图、积分流水
 	CanvasProject *handler.CanvasProjectHandler
 
 	ProjectCreditUsage *handler.ProjectCreditUsageHandler
@@ -99,6 +101,12 @@ func New(mode, jwtSecret string, h Handlers) *gin.Engine {
 		v1.POST("/auth/register/code", h.User.SendRegisterCode)
 		v1.POST("/auth/register", h.User.Register)
 		v1.POST("/auth/login", h.User.Login)
+		if h.StudioSSO != nil {
+			v1.POST("/auth/sso-exchange", h.StudioSSO)
+		}
+		if h.StudioAdminSSO != nil {
+			v1.POST("/auth/studio-admin-exchange", h.StudioAdminSSO)
+		}
 		// 命令行登录：设备授权（RFC 8628 简化版）。申请与轮询发生在拿到令牌之前，不能要求登录态。
 		v1.POST("/auth/cli/device", h.CLIDevice.Start)
 		v1.POST("/auth/cli/token", h.CLIDevice.Poll)

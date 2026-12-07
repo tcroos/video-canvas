@@ -37,12 +37,15 @@ import DramaWorkspace from "@/pages/drama/workspace";
 import Home from "@/pages/home";
 import HomeLayout from "@/pages/home/layout";
 import Login from "@/pages/login";
+import StudioAdminLogin from "@/pages/login/studio-admin";
 import MarketingDetail from "@/pages/marketing/detail";
 import MarketingList from "@/pages/marketing";
 import PayReturn from "@/pages/pay/return";
 import Profile from "@/pages/profile";
 import { useMeStore } from "@/store/me";
 import { getToken } from "@/utils/storage/token";
+import { studioEmbed } from "@/utils/studio-embed";
+import { StudioEmbedRoot } from "@/components/studio-embed-root";
 import CLIPage from "@/pages/cli";
 import CLIDocsPage from "@/pages/cli/docs";
 import CLIAuthorize from "@/pages/cli/authorize";
@@ -81,6 +84,13 @@ function RequireAuth() {
 
 /** 根布局：全站弹窗挂在路由里面，弹窗内可以用 Link / useNavigate */
 function RootLayout() {
+  if (studioEmbed)
+    return (
+      <StudioEmbedRoot>
+        <Outlet />
+        <DialogHost />
+      </StudioEmbedRoot>
+    );
   return (
     <>
       <Outlet />
@@ -93,6 +103,7 @@ export const router = createBrowserRouter([
   {
     element: <RootLayout />,
     children: [
+      { path: "/studio-admin", element: <StudioAdminLogin /> },
       {
         path: "/login",
         element: <Login />,

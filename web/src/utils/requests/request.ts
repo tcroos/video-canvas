@@ -4,6 +4,7 @@ import type { AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from "a
 import { parseCanvasVersions, stringifyCanvasVersions } from "../canvas/collaboration-version";
 import { clearSession } from "../storage/session";
 import { getToken } from "../storage/token";
+import { studioEmbed, studioRefresh, studioSession } from "@/utils/studio-embed";
 import { getErrorAction } from "./error-actions";
 import { recordRequest, redactRequestBody, shouldLogRequest } from "./request-log";
 
@@ -179,7 +180,7 @@ instance.interceptors.response.use(
 
     return response.data.data;
   },
-  (error: unknown) => {
+  async (error: unknown) => {
     // 调用方主动取消（AbortController）不是出错：原样抛回去，不记日志、不弹提示
     if (axios.isCancel(error)) return Promise.reject(error);
     if (axios.isAxiosError(error)) {
@@ -204,10 +205,24 @@ instance.interceptors.response.use(
       return reject(new ApiError("网络异常，请检查后端服务", "NETWORK_ERROR", 0), silent);
     }
 
-    if (response.status === 401) clearSession();
+    if (response.status === 401 && studioEmbed) {
+      const config = error.config as typeof error.config & { studioRetried?: boolean };
+      const account = studioSession()?.external_user_id;
+      if (config && !config.studioRetried && account && !config.signal?.aborted) {
+        const rejectedToken = config.headers.Authorization;
+        if (
+          (rejectedToken !== `Bearer ${getToken()}` || (await studioRefresh())) &&
+          account === studioSession()?.external_user_id &&
+          getToken()
+        ) {
+          return instance.request({ ...config, studioRetried: true } as typeof config);
+        }
+      }
+    } else if (response.status === 401) clearSession();
 
     const body = isApiResponse(response.data) ? response.data : undefined;
-    if (body?.code === ACCOUNT_DISABLED_CODE) handleAccountDisabled(error.config?.url);
+    if (body?.code === ACCOUNT_DISABLED_CODE && !studioEmbed)
+      handleAccountDisabled(error.config?.url);
     const code: ApiErrorCode = body && body.code !== 0 ? body.code : `HTTP_${response.status}`;
 
     return reject(new ApiError(body?.msg || "请求失败", code, response.status, body), silent);

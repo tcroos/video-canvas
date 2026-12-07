@@ -154,7 +154,7 @@ export function CanvasCard({
     >
       <Link
         to={`/canvas/${canvas.id}`}
-        target="_blank"
+        target={studioEmbed ? undefined : "_blank"}
         rel="noopener"
         aria-label={`打开画布 ${canvas.title}`}
         className={cn(
@@ -313,3 +313,4 @@ export function CardListNote({ children, className }: { children: ReactNode; cla
     </div>
   );
 }
+import { studioEmbed } from "@/utils/studio-embed";

@@ -28,7 +28,7 @@ function RecentCard({ canvas }: { canvas: CanvasListItemDto }) {
     <motion.div whileTap={TAP} style={transitionStyle} className="min-w-0">
       <Link
         to={`/canvas/${canvas.id}`}
-        target="_blank"
+        target={studioEmbed ? undefined : "_blank"}
         rel="noopener"
         aria-label={`打开画布 ${canvas.title}`}
         className={cn(
@@ -110,3 +110,4 @@ export function CanvasTab() {
     </div>
   );
 }
+import { studioEmbed } from "@/utils/studio-embed";

@@ -75,6 +75,7 @@ const ORDER_OPTIONS = [
  * 筛选和搜索都在一条半透明工具条里，素材按真实画幅排成瀑布流。
  */
 export function HistoryView() {
+  const navigate = useNavigate();
   const [kind, setKind] = useState<AssetKind>("image");
   /** 标签上选中的类型：点了立刻高亮，列表等页面平滑滚回顶部后再换（kind） */
   const [tabKind, setTabKind] = useState<AssetKind>("image");
@@ -206,7 +207,11 @@ export function HistoryView() {
                 natural
                 onPreview={() => setPreviewId(item.asset.id)}
                 onAddToLibrary={() => setAdding(item)}
-                onOpenCanvas={(id) => window.open(`/canvas/${id}`, "_blank", "noopener")}
+                onOpenCanvas={(id) => {
+                  const path = `/canvas/${id}`;
+                  if (studioEmbed) void navigate(path);
+                  else window.open(path, "_blank", "noopener");
+                }}
                 onDelete={() => setDeleting(item)}
               />
             ))}
@@ -264,3 +269,5 @@ export function HistoryView() {
     </>
   );
 }
+import { useNavigate } from "react-router";
+import { studioEmbed } from "@/utils/studio-embed";

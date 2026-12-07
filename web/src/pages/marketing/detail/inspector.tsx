@@ -480,12 +480,14 @@ export function ScriptInspector({
   };
 
   /** 先同步打开空白标签（异步完成后再开会被拦截），拿到画布 ID 再导航过去 */
+  const navigate = useNavigate();
   const sendToCanvas = async () => {
-    const tabWindow = window.open("", "_blank");
+    const tabWindow = studioEmbed ? null : window.open("", "_blank");
     const id = await actions.toCanvas(script);
     if (id) {
       setCanvasOpen(false);
-      if (tabWindow) tabWindow.location.href = `/canvas/${id}`;
+      if (studioEmbed) void navigate(`/canvas/${id}`);
+      else if (tabWindow) tabWindow.location.href = `/canvas/${id}`;
       else window.open(`/canvas/${id}`, "_blank");
     } else {
       tabWindow?.close();
@@ -695,3 +697,5 @@ export function InspectorPlaceholder({ loading }: { loading: boolean }) {
     </aside>
   );
 }
+import { useNavigate } from "react-router";
+import { studioEmbed } from "@/utils/studio-embed";
