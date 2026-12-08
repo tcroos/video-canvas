@@ -5,6 +5,7 @@ import { useTasksStore } from "@/store/tasks";
 import { findStaleActiveIds } from "@/utils/tasks/reconcile";
 import { isFreshTerminalTransition } from "@/utils/tasks/toast-policy";
 import { matchesTaskId } from "@/utils/tasks/status";
+import { studioMessage } from "@/utils/studio-embed";
 
 /** 快照来源：WebSocket 实时推送，或 HTTP 对账拉回来的 */
 export type TaskSource = "live" | "reconcile";
@@ -19,6 +20,7 @@ export function handleTaskView(view: TaskView, source: TaskSource) {
   if (!isFreshTerminalTransition(applied.prev, applied.view, source)) return;
 
   void useCreditsStore.getState().refresh();
+  studioMessage("CREDITS_CHANGED");
 }
 
 /**

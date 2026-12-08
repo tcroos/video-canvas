@@ -72,8 +72,18 @@ func NewGenerationTaskRepository(db *gorm.DB) *GenerationTaskRepository {
 // DramaTx 将当前生成事务适配到短剧原语，共享项目锁，避免片段并发检查与任务插入分离。
 func (r *GenerationTaskRepository) DramaTx() DramaTx { return &DramaRepository{db: r.db} }
 
+// GormTxDB 是能暴露内部 *gorm.DB 的接口，供需要在已有事务上执行任意 SQL 的调用方使用。
+// GenerationTaskRepository 实现了它；测试替身也可以实现。
+type GormTxDB interface {
+	GormDB() *gorm.DB
+}
+
 // SetEnqueuer 设置事务内入队的实现。在组装依赖时调用一次，之后只读。
 func (r *GenerationTaskRepository) SetEnqueuer(e TaskEnqueuer) { r.enq = e }
+
+// GormDB 暴露当前绑定的 *gorm.DB（可能是事务内的连接），供外部计费等需要
+// 在同一事务上执行任意 SQL 的调用方使用。
+func (r *GenerationTaskRepository) GormDB() *gorm.DB { return r.db }
 
 // EnqueueTask 在当前事务里为任务入队。没有配置队列时直接返回；不在事务里调用是编程错误，返回错误而不是悄悄丢任务。
 func (r *GenerationTaskRepository) EnqueueTask(ctx context.Context, t *model.GenerationTask) error {

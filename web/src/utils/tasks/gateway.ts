@@ -13,6 +13,7 @@ import { useTasksStore } from "@/store/tasks";
 import { cancelableTaskIds } from "@/utils/tasks/status";
 import { submitWithRetry } from "@/utils/tasks/submit";
 import { handleTaskView } from "@/utils/ws/task-events";
+import { studioMessage } from "@/utils/studio-embed";
 
 /**
  * 生成任务的统一入口：**所有入口（画布节点、首页对话、以后新增的任何地方）提交和取消任务都只经过这里**，
@@ -39,6 +40,7 @@ export function acceptTasks(views: ReadonlyArray<TaskView | null | undefined>) {
     if (view) handleTaskView(view, "reconcile");
   }
   void useCreditsStore.getState().refresh();
+  studioMessage("CREDITS_CHANGED");
 }
 
 /**

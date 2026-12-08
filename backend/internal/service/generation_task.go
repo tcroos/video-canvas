@@ -15,6 +15,7 @@ import (
 	"video-canvas/internal/pkg/ws"
 	"video-canvas/internal/provider"
 	"video-canvas/internal/provider/modelcfg"
+	"video-canvas/internal/rainmind"
 	"video-canvas/internal/repository"
 )
 
@@ -95,6 +96,12 @@ type GenerationTaskDeps struct {
 	Config      config.AI
 	Limits      TaskLimits        // 初始积分与并发上限的运行时来源（系统设置 + 单用户覆盖）；为 nil 时只用 Config
 	Covers      CanvasCoverSetter // 任务成功时把第一张生成的图写成画布封面；为 nil 时不写
+
+	// 外部计费（RainMind M2-B）：均为 nil 时关闭，100% 走本地 user_credits 逻辑。
+	ExternalBilling       *rainmind.BillingService // 计费状态机原语
+	ExternalBillingOutbox *rainmind.Outbox         // 退款 Outbox，结算后即时触发
+	// GetExternalUserID 按连镜内部用户 ID 查询 RainMind external_user_id；ExternalBilling 非 nil 时必填。
+	GetExternalUserID func(ctx context.Context, userID uint64) (string, error)
 }
 
 // GenerationTaskOption 用于替换可注入的部分（主要给测试用）。
@@ -125,8 +132,12 @@ type GenerationTaskService struct {
 	observer     GenerationTaskObserver
 	canvasBus    *ws.CanvasCollaborationBus
 
-	validateInput func(kind string, caps modelcfg.Capabilities, input map[string]any) (map[string]any, []modelcfg.FieldError)
+	validateInput func(kind string, caps modelcfg.Capabilities, input map[string]any) (map[string] any, []modelcfg.FieldError)
 	now           func() time.Time
+
+	externalBilling  *rainmind.BillingService // 为 nil 时走本地 user_credits
+	externalOutbox   *rainmind.Outbox          // 结算后即时触发退款扫描
+	getExternalUser  func(ctx context.Context, userID uint64) (string, error)
 }
 
 // 编译期确认：任务服务满足 worker 的存储契约与试跑任务接口，真实仓储满足本服务声明的仓储接口。
@@ -149,6 +160,10 @@ func NewGenerationTaskService(deps GenerationTaskDeps, opts ...GenerationTaskOpt
 		covers:        deps.Covers,
 		validateInput: modelcfg.ValidateInput,
 		now:           time.Now,
+
+		externalBilling: deps.ExternalBilling,
+		externalOutbox:  deps.ExternalBillingOutbox,
+		getExternalUser: deps.GetExternalUserID,
 	}
 	if s.broadcaster == nil {
 		s.broadcaster = ws.NopBroadcaster{}

@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
+	"go.uber.org/zap"
+
 	"video-canvas/internal/model"
 	"video-canvas/internal/pkg/errcode"
+	"video-canvas/internal/pkg/logger"
 	"video-canvas/internal/provider"
 	"video-canvas/internal/repository"
 )
@@ -172,7 +176,25 @@ func (s *GenerationTaskService) ViewsByIDs(ctx context.Context, userID uint64, i
 }
 
 // GetCredits 返回当前用户的积分。账户不存在时按配置的初始积分惰性创建后再返回。
+// 外部计费开启时改为实时查询 RainMind 余额（向下取整为整数积分），本地 user_credits 不再使用。
 func (s *GenerationTaskService) GetCredits(ctx context.Context, userID uint64) (*model.CreditView, error) {
+	// 外部计费：余额 = RainMind 总积分（原值，向下取整）；冻结概念在 RainMind 侧由 charge/refund 即时体现，不在本地维护
+	if s.externalBilling != nil {
+		externalID, err := s.getExternalUser(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := s.externalBilling.Balance(ctx, externalID)
+		if err != nil {
+			logger.Warn("外部计费余额查询失败", zap.Uint64("user_id", userID), zap.Error(err))
+			return nil, errcode.ErrInternal.WithMsg("余额服务暂时不可用，请稍后再试")
+		}
+		balance := int(math.Floor(resp.Balance))
+		if balance < 0 {
+			balance = 0
+		}
+		return &model.CreditView{Balance: balance, Frozen: 0, Available: balance}, nil
+	}
 	// 1. 惰性创建账户：已存在时是空操作，不会覆盖余额；初始积分来自系统设置（缺省 config），
 	//    真正建出新账户时仓储在同一事务补写 initial 流水
 	initial, err := s.initialCredits(ctx)

@@ -39,6 +39,9 @@ var schemaDDL = []string{
 		updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 	)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS billing_intents_idempotency_key_uidx ON billing_intents (idempotency_key)`,
+	// M2-B step 2：关联到连镜生成任务 ID（BIGSERIAL 范围内 ≤ int64_max，兼容 BIGINT）
+	`ALTER TABLE billing_intents ADD COLUMN IF NOT EXISTS task_id BIGINT`,
+	`CREATE INDEX IF NOT EXISTS billing_intents_task_id_idx ON billing_intents (task_id) WHERE task_id IS NOT NULL`,
 	// Outbox 扫描：refund_pending / cancelling 按 next_retry_at 取
 	`CREATE INDEX IF NOT EXISTS billing_intents_pending_retry_idx
 		ON billing_intents (status, next_retry_at) WHERE status IN ('refund_pending','cancelling')`,

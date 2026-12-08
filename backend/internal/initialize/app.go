@@ -69,7 +69,6 @@ type App struct {
 	observe             *agentsvc.ObserveService  // Agent 运行观测；后台每天清理超过 30 天的工具参数和结果
 	payment             *service.PaymentService   // 积分充值；后台每 30 秒补单、处理超时订单
 	externalBilling     *rainmind.Outbox           // RainMind 外部计费退款 Outbox；ExternalBilling.Enabled=false 时为 nil
-	rainmindBilling     *rainmind.BillingService   // RainMind 外部计费状态机原语；M2-B 第 2 步由业务链路消费
 }
 
 // NewApp 初始化基础设施并手动组装依赖：repository -> service -> handler -> router。
@@ -192,6 +191,17 @@ func NewApp(cfg *config.Config) (*App, error) {
 
 	// 生成任务：提交 / 对账 / 取消 / 积分事务
 	taskRepo := repository.NewGenerationTaskRepository(db)
+
+	// 外部计费（RainMind）：仅 ExternalBilling.Enabled=true 时初始化，关闭时零副作用。
+	// 必须在 taskSvc 之前初始化，taskSvc 通过依赖注入持有引用。
+	var externalBillingOutbox *rainmind.Outbox
+	var externalBillingSvc *rainmind.BillingService
+	if cfg.ExternalBilling.Enabled {
+		rmClient := rainmind.NewClient(cfg.ExternalBilling.BaseURL, cfg.ExternalBilling.Secret)
+		externalBillingSvc = rainmind.NewBillingService(db, rmClient)
+		externalBillingOutbox = rainmind.NewOutbox(db, rmClient)
+	}
+
 	taskSvc := service.NewGenerationTaskService(service.GenerationTaskDeps{
 		Repo:        taskRepo,
 		Registry:    aiCfgSvc,
@@ -201,6 +211,10 @@ func NewApp(cfg *config.Config) (*App, error) {
 		Config:      cfg.AI,
 		Limits:      service.NewTaskLimitService(settingsSvc, userRepo), // 初始积分 / 并发上限：单用户覆盖 > 系统设置 > config
 		Covers:      canvasProjectRepo,                                  // 任务成功时把第一张图写成画布封面
+		// 外部计费：Enabled=false 时三项均为 nil，100% 走本地 user_credits
+		ExternalBilling:       externalBillingSvc,
+		ExternalBillingOutbox: externalBillingOutbox,
+		GetExternalUserID:     externalUserIDLookup(db),
 	})
 
 	// 短剧流水线的文本步骤用后台的 Agent 模型（经 LLM 网关直接请求渠道）与账户计价；拆解写画布与角色卡由同一事务提交。
@@ -395,15 +409,6 @@ func NewApp(cfg *config.Config) (*App, error) {
 	// 积分充值与支付：渠道密钥复用 AI 配置的加密存储，入账走积分账户的同一套行锁与流水；回调、补单、后台管理都在这里装配
 	pay := wirePayment(db, hub, aiCfgSvc, settingsSvc, auditRepo, outboundIPPolicy(cfg))
 
-	// 外部计费（RainMind）：仅 ExternalBilling.Enabled=true 时初始化，关闭时零副作用
-	var externalBillingOutbox *rainmind.Outbox
-	var externalBillingSvc *rainmind.BillingService
-	if cfg.ExternalBilling.Enabled {
-		rmClient := rainmind.NewClient(cfg.ExternalBilling.BaseURL, cfg.ExternalBilling.Secret)
-		externalBillingSvc = rainmind.NewBillingService(db, rmClient)
-		externalBillingOutbox = rainmind.NewOutbox(db, rmClient)
-	}
-
 	// 鉴权用的用户状态查询：RequireActive 与 RequireAdmin / RequireSuperAdmin 共用同一套（Redis 缓存，无 Redis 直接查库）。
 	// 封禁、改角色、重置密码时由 UserService.InvalidateUser 主动删缓存，所以不再需要进程内的角色缓存
 	stateLookup := func(ctx context.Context, id uint64) (*middleware.UserState, error) {
@@ -539,7 +544,6 @@ func NewApp(cfg *config.Config) (*App, error) {
 		observe:             observeSvc,
 		payment:             pay.svc,
 		externalBilling:     externalBillingOutbox,
-		rainmindBilling:     externalBillingSvc,
 		server: &http.Server{
 			Addr:         cfg.Server.Addr(),
 			Handler:      engineHTTP,
@@ -1018,5 +1022,21 @@ func bootstrapStorage(db *gorm.DB, svc *service.StorageConfigService, cfg config
 func stopRunner(stop func()) {
 	if stop != nil {
 		stop()
+	}
+}
+
+// externalUserIDLookup 返回一个按连镜内部用户 ID 查询 external_user_id 的函数，
+// 供 GenerationTaskService 在外部计费路径查 RainMind 用户 ID。
+// external_user_id 为空（SSO 未登录的用户）时返回 "" 而不报错，调用方决定是否拒绝请求。
+func externalUserIDLookup(db *gorm.DB) func(ctx context.Context, userID uint64) (string, error) {
+	return func(ctx context.Context, userID uint64) (string, error) {
+		var id string
+		err := db.WithContext(ctx).
+			Raw("SELECT COALESCE(external_user_id, '') FROM users WHERE id=?", userID).
+			Scan(&id).Error
+		if err != nil {
+			return "", fmt.Errorf("查询 external_user_id 失败: %w", err)
+		}
+		return id, nil
 	}
 }

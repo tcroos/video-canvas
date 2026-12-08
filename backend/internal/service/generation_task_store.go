@@ -16,6 +16,7 @@ import (
 	"video-canvas/internal/pkg/logger"
 	"video-canvas/internal/provider"
 	"video-canvas/internal/provider/modelcfg"
+	"video-canvas/internal/rainmind"
 	"video-canvas/internal/repository"
 )
 
@@ -493,6 +494,12 @@ func (s *GenerationTaskService) finishWithCanvasMedia(ctx context.Context, id ui
 		if err := settleLedger(ctx, tx, t, target); err != nil {
 			return err
 		}
+		// 外部计费：同一事务里推进意图状态（SettleInTx）
+		if s.externalBilling != nil && !t.IsTest {
+			if err := s.settleExternalBilling(ctx, tx, t, target); err != nil {
+				return err
+			}
+		}
 		if t.CollaborationEpoch > 0 {
 			t.CollaborationMedia = staged
 			if err := settleCanvasCollaboration(ctx, tx, t); err != nil {
@@ -512,6 +519,10 @@ func (s *GenerationTaskService) finishWithCanvasMedia(ctx context.Context, id ui
 		return nil, false, err
 	}
 	logGenFinished(ctx, updated, target, extra)
+	// 事务提交后：外部计费 Outbox 即时触发退款扫描
+	if s.externalBilling != nil && s.externalOutbox != nil {
+		s.externalOutbox.Trigger()
+	}
 	return updated, true, nil
 }
 
@@ -539,6 +550,34 @@ func chargeOf(t *model.GenerationTask, target string) int {
 		charge = min(max(*t.ChargedCredits, 0), t.Credits)
 	}
 	return charge
+}
+
+// settleExternalBilling 在任务终态的本地事务里推进外部计费意图。
+// 意图不存在（开关中途打开、旧任务、试跑）时静默跳过，不阻塞结算。
+// 成功传 chargeOf（实际消耗）；失败/取消/超时传 0（全额退）。
+func (s *GenerationTaskService) settleExternalBilling(ctx context.Context, tx repository.GenerationTaskTx, t *model.GenerationTask, target string) error {
+	intentID, err := s.externalBilling.FindIntentIDByTaskID(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	if intentID == "" {
+		return nil // 没有关联意图（本地计费任务或旧数据），不阻塞
+	}
+	charge := chargeOf(t, target)
+	txDB, ok := tx.(repository.GormTxDB)
+	if !ok {
+		return errors.New("rainmind: 仓储未实现 GormDB() 接口")
+	}
+	// FindIntentIDByTaskID 用的是 service 的 db（事务外），但 SettleInTx 只是条件更新；
+	// 事务内更新失败（RowsAffected==0）说明意图不在 bound —— 可能在本事务前刚被补偿或并发处理过。
+	if err := s.externalBilling.SettleInTx(ctx, txDB.GormDB(), intentID, charge); err != nil {
+		if errors.Is(err, rainmind.ErrIntentNotBound) {
+			logger.Warn("外部计费意图不在 bound 状态，跳过结算", logger.GenRun(t.ID), zap.String("intent_id", intentID))
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // settleLedger 写结算 / 退款流水并解冻：成功时扣 charged_credits（没有则扣冻结额），多冻结的部分再写一笔 refund；

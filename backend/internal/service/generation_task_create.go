@@ -20,6 +20,7 @@ import (
 	"video-canvas/internal/pkg/logger"
 	"video-canvas/internal/provider"
 	"video-canvas/internal/provider/modelcfg"
+	"video-canvas/internal/rainmind"
 	"video-canvas/internal/repository"
 )
 
@@ -219,6 +220,12 @@ func (s *GenerationTaskService) createOne(ctx context.Context, task *model.Gener
 	if err := s.fillTask(task, snap, input, queueWait); err != nil {
 		return nil, err
 	}
+
+	// 外部计费路径：事务外 HTTP 扣款，事务内 BindInTx 绑定
+	if s.externalBilling != nil {
+		return s.createOneExternal(ctx, task, req, snap)
+	}
+
 	existing, err := s.insertAndFreeze(ctx, task)
 	if err != nil {
 		return existing, err
@@ -230,6 +237,110 @@ func (s *GenerationTaskService) createOne(ctx context.Context, task *model.Gener
 		return existing, nil
 	}
 	// 任务与队列里的 job 已在同一个事务里提交；事务提交之后才推送，避免对方读到还没提交的数据
+	s.publish(ctx, task)
+	logGenCreated(ctx, task)
+	return task, nil
+}
+
+// createOneExternal 是外部计费开启时的 createOne 路径：
+//  1. 事务外查 external_user_id + HTTP /charge
+//  2. 建任务事务内 BindInTx
+//  3. 事务失败（非幂等冲突）时 Compensate + Trigger
+func (s *GenerationTaskService) createOneExternal(ctx context.Context, task *model.GenerationTask, req *model.CreateGenerationTaskReq, snap *provider.Snapshot) (*model.GenerationTask, error) {
+	userID := task.UserID
+	credits := task.Credits
+
+	// 1. 获取 external_user_id
+	externalID, err := s.getExternalUser(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("获取外部用户 ID 失败: %w", err)
+	}
+	if externalID == "" {
+		return nil, errcode.ErrInsufficientCredits.WithMsg("该账号尚未关联外部积分账户")
+	}
+
+	// 2. 事务外 HTTP /charge（严禁在 PG 事务内调用）
+	chargeResult, err := s.externalBilling.CreateAndCharge(ctx, rainmind.ChargeInput{
+		ExternalUserID: externalID,
+		Amount:         credits,
+		Model:          snap.Model.Key,
+		UsageKind:      taskUsageKind(snap),
+		Description:    "生成任务:" + snap.Model.Label,
+		IdempotencyKey: externalBillingKey(task),
+	})
+	if err != nil {
+		if rainmind.IsQuotaExceeded(err) {
+			return nil, errcode.ErrInsufficientCredits
+		}
+		return nil, fmt.Errorf("外部扣款失败: %w", err)
+	}
+
+	// 3. 建任务事务：InsertTask + BindInTx + EnqueueTask（不做本地积分冻结）
+	var existing *model.GenerationTask
+	txErr := s.repo.WithTx(ctx, func(tx repository.GenerationTaskTx) error {
+		// 片段 / 营销 guard（同原路径）
+		if strings.HasPrefix(task.NodeID, "seg:") {
+			if existing, err = s.findIdempotent(ctx, tx, userID, task.IdempotencyKey); err != nil || existing != nil {
+				return err
+			}
+			if err := guardDramaGeneration(ctx, tx, task); err != nil {
+				return err
+			}
+		}
+		if strings.HasPrefix(task.NodeID, model.MarketingNodePrefix) {
+			if existing, err = s.findIdempotent(ctx, tx, userID, task.IdempotencyKey); err != nil || existing != nil {
+				return err
+			}
+			if err := GuardMarketingGeneration(ctx, tx, task); err != nil {
+				return err
+			}
+		}
+		// 幂等复查
+		if existing, err = s.findIdempotent(ctx, tx, userID, task.IdempotencyKey); err != nil || existing != nil {
+			return err
+		}
+		// 插入任务（唯一索引兜底）
+		inserted, err := tx.InsertTask(ctx, task)
+		if err != nil {
+			return err
+		}
+		if !inserted {
+			return errIdempotentConflict
+		}
+		// 绑定外部计费意图（原子 WHERE status='charging' 防孤儿竞争）
+		txDB, ok := tx.(repository.GormTxDB)
+		if !ok {
+			return errors.New("rainmind: 仓储未实现 GormDB() 接口")
+		}
+		if err := s.externalBilling.BindInTx(ctx, txDB.GormDB(), chargeResult.IntentID, chargeResult.ChargeID, chargeResult.ChargedAmount, task.ID); err != nil {
+			return err // ErrBindConflict → 整体回滚
+		}
+		return tx.EnqueueTask(ctx, task)
+	})
+
+	if errors.Is(txErr, errIdempotentConflict) {
+		return s.repo.FindByIdempotencyKey(ctx, userID, task.IdempotencyKey)
+	}
+	if errors.Is(txErr, rainmind.ErrBindConflict) {
+		// 意图被孤儿扫描抢占，扣款结果由 Outbox 处理退款
+		return nil, errcode.ErrInternal.WithMsg("计费绑定冲突，请重试")
+	}
+	if txErr != nil {
+		// 其他事务失败：补偿已扣款（refund_pending），Outbox 异步退款
+		if cErr := s.externalBilling.Compensate(ctx, chargeResult.IntentID); cErr != nil {
+			logger.Error("外部计费补偿失败", zap.String("intent_id", chargeResult.IntentID), zap.Error(cErr))
+		}
+		if s.externalOutbox != nil {
+			s.externalOutbox.Trigger()
+		}
+		return nil, txErr
+	}
+	if existing != nil {
+		if err := matchCollaborationGenerationRequest(existing, task.CollaborationRequestHash); err != nil {
+			return nil, err
+		}
+		return existing, nil
+	}
 	s.publish(ctx, task)
 	logGenCreated(ctx, task)
 	return task, nil
@@ -601,4 +712,33 @@ func (s *GenerationTaskService) checkAsset(ctx context.Context, userID uint64, c
 		return &modelcfg.FieldError{Field: ref.Key, Message: fmt.Sprintf("单个素材不能超过 %d MB", mb)}, nil
 	}
 	return nil, nil
+}
+
+// taskUsageKind 把模型 kind 映射到 RainMind usageKind（"api"|"image"|"video"|"audio"|"text"）。
+func taskUsageKind(snap *provider.Snapshot) string {
+	switch snap.Model.Kind {
+	case "image":
+		return "image"
+	case "video":
+		return "video"
+	case "audio":
+		return "audio"
+	case "text":
+		return "text"
+	default:
+		return "api"
+	}
+}
+
+// externalBillingKey 生成外部计费的幂等键：前缀 "task:" + 连镜幂等键（已确保 ≤200 字节）。
+// task.IdempotencyKey 为空时用 task.ID（建任务后才有，仅幂等复查已经插入再走此路径时用）。
+func externalBillingKey(task *model.GenerationTask) string {
+	if task.IdempotencyKey != "" {
+		k := "task:" + task.IdempotencyKey
+		if len(k) > 200 {
+			return k[:200]
+		}
+		return k
+	}
+	return fmt.Sprintf("task:id:%d", task.ID)
 }

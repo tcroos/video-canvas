@@ -27,6 +27,9 @@ const (
 // 调用方应让业务事务回滚。
 var ErrBindConflict = errors.New("rainmind: bind conflict: intent no longer in charging state")
 
+// ErrIntentNotBound 由 SettleInTx 返回，表示意图不在 bound 状态（已被并发结算或补偿）。
+var ErrIntentNotBound = errors.New("rainmind: settle: intent not in bound state")
+
 // BillingService 实现外部计费状态机原语。
 // 严禁在任何原语内部开启新的 PG 事务；BindInTx / SettleInTx 由调用方在自己的事务里调用。
 type BillingService struct {
@@ -37,6 +40,11 @@ type BillingService struct {
 // NewBillingService 创建计费服务。
 func NewBillingService(db *gorm.DB, client *Client) *BillingService {
 	return &BillingService{db: db, client: client}
+}
+
+// Balance 查询 RainMind 用户积分余额。
+func (s *BillingService) Balance(ctx context.Context, externalUserID string) (*BalanceResp, error) {
+	return s.client.GetBalance(ctx, externalUserID)
 }
 
 // ChargeInput 是 CreateAndCharge 的入参，金额为连镜 int 积分原值。
@@ -108,13 +116,14 @@ func (s *BillingService) CreateAndCharge(ctx context.Context, input ChargeInput)
 }
 
 // BindInTx 必须在调用方的 PG 事务内执行。
-// 以 WHERE id=intentID AND status='charging' 的条件更新原子地将状态推进到 bound。
+// 以 WHERE id=intentID AND status='charging' 的条件更新原子地将状态推进到 bound，
+// 同时记录关联的连镜任务 ID（taskID）供终态结算时查找。
 // 若 RowsAffected==0（意图已被 Outbox 孤儿扫描抢占），返回 ErrBindConflict，调用方应让事务回滚。
-func (s *BillingService) BindInTx(ctx context.Context, tx *gorm.DB, intentID, chargeID string, charged int) error {
+func (s *BillingService) BindInTx(ctx context.Context, tx *gorm.DB, intentID, chargeID string, charged int, taskID uint64) error {
 	res := tx.WithContext(ctx).Exec(
-		`UPDATE billing_intents SET status=?, rainmind_charge_id=?, charged=?, updated_at=now()
+		`UPDATE billing_intents SET status=?, rainmind_charge_id=?, charged=?, task_id=?, updated_at=now()
 		 WHERE id=? AND status=?`,
-		StatusBound, chargeID, charged, intentID, StatusCharging,
+		StatusBound, chargeID, charged, int64(taskID), intentID, StatusCharging,
 	)
 	if res.Error != nil {
 		return fmt.Errorf("rainmind: bind intent: %w", res.Error)
@@ -123,6 +132,20 @@ func (s *BillingService) BindInTx(ctx context.Context, tx *gorm.DB, intentID, ch
 		return ErrBindConflict
 	}
 	return nil
+}
+
+// FindIntentIDByTaskID 按连镜任务 ID 查找关联的计费意图 ID。
+// 一个任务至多一个非 failed/cancelled 意图；不存在时返回 ""，nil。
+func (s *BillingService) FindIntentIDByTaskID(ctx context.Context, taskID uint64) (string, error) {
+	var id string
+	err := s.db.WithContext(ctx).Raw(
+		`SELECT id FROM billing_intents WHERE task_id=? AND status NOT IN (?,?,?) LIMIT 1`,
+		int64(taskID), StatusFailed, StatusCancelled, StatusManualReview,
+	).Scan(&id).Error
+	if err != nil {
+		return "", fmt.Errorf("rainmind: find intent by task %d: %w", taskID, err)
+	}
+	return id, nil
 }
 
 // SettleInTx 必须在调用方的 PG 事务内执行（通常在任务结算事务里）。
@@ -148,7 +171,7 @@ func (s *BillingService) SettleInTx(ctx context.Context, tx *gorm.DB, intentID s
 		return fmt.Errorf("rainmind: settle intent: %w", res.Error)
 	}
 	if res.RowsAffected == 0 {
-		return fmt.Errorf("rainmind: settle intent %s: not found in bound state", intentID)
+		return ErrIntentNotBound
 	}
 	return nil
 }
