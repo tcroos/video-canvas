@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 	"unicode/utf8"
 
@@ -112,7 +113,26 @@ func (b *AgentBilling) Preflight(ctx context.Context, run *model.AgentRun, p mod
 	if run.BudgetCredits > 0 && upper > run.BudgetCredits-run.SpentCredits {
 		return errcode.ErrAgentOverBudget
 	}
-	// 3. 用户可用积分：没有账户和不够一样处理
+	// 3. 用户可用积分：外部计费开启时余额在 RainMind，查内网 balance 并对齐成 int 原值；
+	// 失败不拦（保守放行），真正的拦截由 Begin 里的 CreateAndCharge 402 兑现
+	if b.externalBilling != nil {
+		externalID, err := b.getExternalUser(ctx, run.UserID)
+		if err != nil {
+			return fmt.Errorf("获取外部用户 ID 失败: %w", err)
+		}
+		if externalID == "" {
+			return errcode.ErrInsufficientCredits.WithMsg("该账号尚未关联外部积分账户")
+		}
+		wallet, err := b.externalBilling.Balance(ctx, externalID)
+		if err != nil {
+			return fmt.Errorf("外部计费余额预检失败: %w", err)
+		}
+		if int(math.Floor(wallet.Balance)) < upper {
+			return errcode.ErrInsufficientCredits
+		}
+		return nil
+	}
+	// 本地计费：没有账户和不够一样处理
 	avail, err := b.repo.AvailableCredits(ctx, run.UserID)
 	if errors.Is(err, repository.ErrNotFound) || (err == nil && avail < upper) {
 		return errcode.ErrInsufficientCredits
