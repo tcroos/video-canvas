@@ -13,6 +13,7 @@ import (
 	"video-canvas/internal/pkg/videoframe"
 	"video-canvas/internal/pkg/ws"
 	"video-canvas/internal/provider"
+	"video-canvas/internal/rainmind"
 	"video-canvas/internal/repository"
 	"video-canvas/internal/stepkit"
 )
@@ -102,6 +103,11 @@ type MarketingDeps struct {
 	Credits     StepCreditPolicy // 新账户初始积分
 	Broadcaster ws.Broadcaster   // 为 nil 时不推送
 	Now         func() time.Time // 时钟，默认 time.Now
+
+	// 外部计费（RainMind M2-B step 3）：均为 nil 时关闭，100% 走本地 user_credits。
+	ExternalBilling       *rainmind.BillingService
+	ExternalBillingOutbox *rainmind.Outbox
+	GetExternalUserID     func(ctx context.Context, userID uint64) (string, error)
 }
 
 // MarketingService 是营销工作室业务：项目与轮次、环节编排（River job）、拆解与脚本编辑、出片、发到画布。
@@ -120,12 +126,17 @@ type MarketingService struct {
 	bc       ws.Broadcaster
 	now      func() time.Time
 	adapting sync.Map // 进行中的转写：脚本 id + 格式，同一份同时只转一次
+
+	externalBilling *rainmind.BillingService
+	externalOutbox  *rainmind.Outbox
+	getExternalUser func(ctx context.Context, userID uint64) (string, error)
 }
 
 // NewMarketingService 创建营销服务；Broadcaster 为 nil 时换成空实现。
 func NewMarketingService(d MarketingDeps) *MarketingService {
 	s := &MarketingService{repo: d.Repo, steps: d.Steps, resolver: d.Resolver, runner: stepkit.NewRunner(d.Caller), caller: d.Caller, models: d.Models,
-		assets: d.Assets, tasks: d.Tasks, canvases: d.Canvases, frames: d.Frames, credits: d.Credits, bc: d.Broadcaster, now: d.Now}
+		assets: d.Assets, tasks: d.Tasks, canvases: d.Canvases, frames: d.Frames, credits: d.Credits, bc: d.Broadcaster, now: d.Now,
+		externalBilling: d.ExternalBilling, externalOutbox: d.ExternalBillingOutbox, getExternalUser: d.GetExternalUserID}
 	if s.bc == nil {
 		s.bc = ws.NopBroadcaster{}
 	}

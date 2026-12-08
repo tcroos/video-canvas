@@ -77,7 +77,7 @@ func TestExternalBilling_CreateAndBind(t *testing.T) {
 
 	// 模拟 createOneExternal 在事务内调用 BindInTx（taskID=12345）
 	tx := db.Begin()
-	if err := svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 12345); err != nil {
+	if err := svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 12345, "task"); err != nil {
 		tx.Rollback()
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestExternalBilling_TaskFail_FullRefund(t *testing.T) {
 		ExternalUserID: "u-fail", Amount: 20, Model: "m", UsageKind: "api", Description: "d", IdempotencyKey: "task:fail-k",
 	})
 	tx := db.Begin()
-	_ = svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 11111)
+	_ = svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 11111, "task")
 	tx.Commit()
 
 	// 任务失败：rawCost=0 → 全额退，置 refund_pending
@@ -147,7 +147,7 @@ func TestExternalBilling_TaskSuccess_PartialRefund(t *testing.T) {
 		ExternalUserID: "u-success", Amount: 30, Model: "m", UsageKind: "image", Description: "d", IdempotencyKey: "task:success-k",
 	})
 	tx := db.Begin()
-	_ = svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 22222)
+	_ = svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 22222, "task")
 	tx.Commit()
 
 	// 任务成功，实际用了 20，退 10
@@ -185,7 +185,7 @@ func TestExternalBilling_FindIntentByTaskID(t *testing.T) {
 		ExternalUserID: "u-find", Amount: 5, Model: "m", UsageKind: "text", Description: "d", IdempotencyKey: "task:find-k",
 	})
 	tx := db.Begin()
-	_ = svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 33333)
+	_ = svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 33333, "task")
 	tx.Commit()
 
 	id, err := svc.FindIntentIDByTaskID(context.Background(), 33333)
@@ -234,7 +234,7 @@ func TestExternalBilling_CompensateOnTxFail(t *testing.T) {
 
 	// 模拟 BindInTx 成功后事务失败：先 bind 再 rollback，然后 Compensate
 	tx := db.Begin()
-	_ = svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 44444)
+	_ = svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 44444, "task")
 	tx.Commit() // 成功 bind
 
 	// 模拟下一步（建任务）失败，调 Compensate

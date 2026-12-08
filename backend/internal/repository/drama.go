@@ -131,6 +131,9 @@ func NewDramaRepository(db *gorm.DB) *DramaRepository { return &DramaRepository{
 // SetEnqueuer 在依赖装配时绑定事务队列。
 func (r *DramaRepository) SetEnqueuer(e DramaEnqueuer) { r.enq = e }
 
+// GormDB 暴露当前事务 *gorm.DB，供外部计费等需要在同一事务执行任意 SQL 的调用方使用。
+func (r *DramaRepository) GormDB() *gorm.DB { return r.db }
+
 // WithTx 只通过此入口创建短剧事务。
 func (r *DramaRepository) WithTx(ctx context.Context, fn func(DramaTx) error) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return fn(&DramaRepository{db: tx, enq: r.enq}) })

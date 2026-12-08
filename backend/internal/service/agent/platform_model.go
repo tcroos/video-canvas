@@ -56,7 +56,7 @@ func (b *AgentBridge) ProxyModelPlatform(ctx context.Context, rc RunContext, bod
 	if err := b.d.Billing.Preflight(ctx, run, snap.Model.Pricing, snap.Model.Capabilities, inputChars); err != nil {
 		return err
 	}
-	call, err := b.d.Billing.Begin(ctx, run, rc.ModelKey)
+	call, err := b.d.Billing.Begin(ctx, run, rc.ModelKey, snap.Model.Pricing, snap.Model.Capabilities, inputChars)
 	if err != nil {
 		return err
 	}

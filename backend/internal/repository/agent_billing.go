@@ -27,6 +27,9 @@ type SettleCallInput struct {
 	LatencyMs      int    // 从发出到收完的耗时（毫秒）
 	TTFTMs         int    // 首字耗时（毫秒），没收到内容为 0
 	StopReason     string // 上游的结束原因：stop / tool_calls / length 等
+	// SkipLocalCharge 外部计费开启时置 true：跳过本地 user_credits 扣费
+	//（应收仍记在 credits 字段，实扣由 rainmind BillingService 的 SettleInTx 完成）
+	SkipLocalCharge bool
 }
 
 // CreateModelCall 创建一条待结算的调用记录。
@@ -128,8 +131,13 @@ func (r *AgentRepository) SettleModelCall(ctx context.Context, in SettleCallInpu
 }
 
 // chargeCredits 锁住账户，按可用积分封顶扣费并写成对流水，返回实扣额。
+// chargeCredits 锁住账户，按可用积分封顶扣费并写成对流水，返回实扣额。
+// 外部计费路径（SkipLocalCharge）：跳过本地 user_credits 操作，直接返回 0。
 func chargeCredits(tx *gorm.DB, in SettleCallInput, call *model.AgentModelCall) (int, error) {
 	if in.Credits <= 0 {
+		return 0, nil
+	}
+	if in.SkipLocalCharge {
 		return 0, nil
 	}
 	var acc model.UserCredit

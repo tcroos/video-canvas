@@ -42,6 +42,9 @@ var schemaDDL = []string{
 	// M2-B step 2：关联到连镜生成任务 ID（BIGSERIAL 范围内 ≤ int64_max，兼容 BIGINT）
 	`ALTER TABLE billing_intents ADD COLUMN IF NOT EXISTS task_id BIGINT`,
 	`CREATE INDEX IF NOT EXISTS billing_intents_task_id_idx ON billing_intents (task_id) WHERE task_id IS NOT NULL`,
+	// M2-B step 3：业务类型区分（task / drama_job / mkt_run / mkt_adapt / agent_call / drama_adapt）
+	`ALTER TABLE billing_intents ADD COLUMN IF NOT EXISTS biz_type VARCHAR(32) NOT NULL DEFAULT 'task'`,
+	`CREATE INDEX IF NOT EXISTS billing_intents_biz_idx ON billing_intents (biz_type, task_id) WHERE task_id IS NOT NULL`,
 	// Outbox 扫描：refund_pending / cancelling 按 next_retry_at 取
 	`CREATE INDEX IF NOT EXISTS billing_intents_pending_retry_idx
 		ON billing_intents (status, next_retry_at) WHERE status IN ('refund_pending','cancelling')`,

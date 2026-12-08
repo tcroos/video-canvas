@@ -3,13 +3,19 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 	"unicode/utf8"
+
+	"go.uber.org/zap"
+	"gorm.io/gorm"
 
 	"video-canvas/internal/llmgateway"
 	"video-canvas/internal/model"
 	"video-canvas/internal/pkg/errcode"
+	"video-canvas/internal/pkg/logger"
 	"video-canvas/internal/provider/modelcfg"
+	"video-canvas/internal/rainmind"
 	"video-canvas/internal/repository"
 )
 
@@ -26,18 +32,42 @@ type AgentBillingRepo interface {
 	SettleModelCall(ctx context.Context, in repository.SettleCallInput) (*model.AgentModelCall, error)
 	// AddRunUsage 累加运行的步数和已花积分。
 	AddRunUsage(ctx context.Context, id uint64, steps, credits int) error
+	// GormDB 暴露底层 *gorm.DB，供外部计费意图绑定与结算的微事务使用（外部计费关闭时不调用）。
+	GormDB() *gorm.DB
 }
 
 // AgentBilling 是 Agent 每次大模型调用的计费：调用前预检预算和余额，调用后按实际用量扣费。
 //
 // 不预先冻结，原因见 repository.SettleModelCall：调用结束后一次性扣，并发时可能略微透支，
 // 所以实扣额封顶在可用积分以内，差额记在调用上；预检把绝大多数「钱不够」的情况挡在调用之前。
+//
+// 外部计费（RainMind M2-B step 3）：Begin 时事务外扣款（保守估计），微事务内 BindInTx；
+// Settle 时按实际用量 SettleInTx（跳过本地 chargeCredits），差额 Outbox 退回。
 type AgentBilling struct {
-	repo AgentBillingRepo
+	repo             AgentBillingRepo
+	externalBilling  *rainmind.BillingService
+	externalOutbox   *rainmind.Outbox
+	getExternalUser  func(ctx context.Context, userID uint64) (string, error)
 }
 
-// NewAgentBilling 创建计费服务。
-func NewAgentBilling(repo AgentBillingRepo) *AgentBilling { return &AgentBilling{repo: repo} }
+// NewAgentBilling 创建计费服务；仅注入外部计费依赖时启用外部路径。
+func NewAgentBilling(repo AgentBillingRepo, opts ...AgentBillingOption) *AgentBilling {
+	b := &AgentBilling{repo: repo}
+	for _, o := range opts {
+		o(b)
+	}
+	return b
+}
+
+// AgentBillingOption 用于注入外部计费依赖。
+type AgentBillingOption func(*AgentBilling)
+
+// WithExternalBilling 注入 RainMind 外部计费；三项全非 nil 时启用。
+func WithExternalBilling(billing *rainmind.BillingService, outbox *rainmind.Outbox, lookup func(ctx context.Context, userID uint64) (string, error)) AgentBillingOption {
+	return func(b *AgentBilling) {
+		b.externalBilling, b.externalOutbox, b.getExternalUser = billing, outbox, lookup
+	}
+}
 
 // CallOutcome 是一次调用的产出，结算按它算用量。
 type CallOutcome struct {
@@ -91,11 +121,56 @@ func (b *AgentBilling) Preflight(ctx context.Context, run *model.AgentRun, p mod
 }
 
 // Begin 为即将发起的调用创建一条待结算记录，返回的记录用于后面的 Settle。
-func (b *AgentBilling) Begin(ctx context.Context, run *model.AgentRun, modelKey string) (*model.AgentModelCall, error) {
+// Begin 为即将发起的调用创建一条待结算记录，返回的记录用于后面的 Settle。
+// 外部计费开启时：创建记录后立即在微事务内完成 CreateAndCharge + BindInTx；
+// 若扣款失败（402 余额不足）删除调用记录并返回 ErrInsufficientCredits。
+func (b *AgentBilling) Begin(ctx context.Context, run *model.AgentRun, modelKey string, p modelcfg.Pricing, caps modelcfg.Capabilities, inputChars int) (*model.AgentModelCall, error) {
 	c := &model.AgentModelCall{RunID: run.ID, UserID: run.UserID, CanvasID: run.CanvasID, ModelKey: modelKey, Status: model.ModelCallPending}
 	if err := b.repo.CreateModelCall(ctx, c); err != nil {
 		return nil, err
 	}
+
+	if b.externalBilling != nil && run.Mode != model.AgentModeAdmin {
+		upper := modelcfg.Quote(p, caps, modelcfg.Spec{PromptChars: inputChars})
+		if upper < 1 {
+			upper = 1
+		}
+		externalID, err := b.getExternalUser(ctx, run.UserID)
+		if err != nil {
+			return nil, fmt.Errorf("获取外部用户 ID 失败: %w", err)
+		}
+		if externalID == "" {
+			return nil, errcode.ErrInsufficientCredits.WithMsg("该账号尚未关联外部积分账户")
+		}
+		chargeResult, err := b.externalBilling.CreateAndCharge(ctx, rainmind.ChargeInput{
+			ExternalUserID: externalID,
+			Amount:         upper,
+			Model:          modelKey,
+			UsageKind:      "api",
+			Description:    "Agent 对话",
+			IdempotencyKey: fmt.Sprintf("agent:call:%d", c.ID),
+		})
+		if err != nil {
+			if rainmind.IsQuotaExceeded(err) {
+				return nil, errcode.ErrInsufficientCredits
+			}
+			return nil, fmt.Errorf("Agent 外部扣款失败: %w", err)
+		}
+		// 微事务：BindInTx 绑定意图到 callID
+		db := b.repo.GormDB()
+		if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			return b.externalBilling.BindInTx(ctx, tx, chargeResult.IntentID, chargeResult.ChargeID, chargeResult.ChargedAmount, c.ID, "agent_call")
+		}); err != nil {
+			if errors.Is(err, rainmind.ErrBindConflict) {
+				return nil, errcode.ErrInternal.WithMsg("Agent 计费绑定冲突，请重试")
+			}
+			if cErr := b.externalBilling.Compensate(ctx, chargeResult.IntentID); cErr != nil {
+				logger.Error("Agent 外部计费补偿失败", zap.String("intent_id", chargeResult.IntentID), zap.Error(cErr))
+			}
+			return nil, fmt.Errorf("Agent 外部计费绑定失败: %w", err)
+		}
+	}
+
 	return c, nil
 }
 
@@ -118,10 +193,13 @@ func (b *AgentBilling) Settle(ctx context.Context, run *model.AgentRun, call *mo
 
 // SettleExternal 同 Settle，但不更新运行的已花积分：运行记录不在 Go 里（上下文模式）时用它，
 // 本轮已花的积分由 Go 按调用记录累加（见 RunUsageSource）。
+// 外部计费开启时跳过本地 chargeCredits，改为 SettleInTx + 触发 Outbox。
 func (b *AgentBilling) SettleExternal(ctx context.Context, call *model.AgentModelCall, p modelcfg.Pricing, out CallOutcome) (*SettleResult, error) {
 	in := repository.SettleCallInput{CallID: call.ID, UserID: call.UserID, Error: callError(out.Err),
 		Purpose: firstNonEmpty(out.Meta.Purpose, "main"), ChannelKey: out.Meta.ChannelKey, UpstreamModel: out.Meta.UpstreamModel,
-		LatencyMs: int(out.Meta.Latency.Milliseconds()), TTFTMs: int(out.Meta.TTFT.Milliseconds())}
+		LatencyMs: int(out.Meta.Latency.Milliseconds()), TTFTMs: int(out.Meta.TTFT.Milliseconds()),
+		SkipLocalCharge: b.externalBilling != nil && out.Meta.Mode != model.AgentModeAdmin,
+	}
 	if out.Result != nil {
 		r := out.Result
 		in.StopReason = r.FinishReason
@@ -140,6 +218,26 @@ func (b *AgentBilling) SettleExternal(ctx context.Context, call *model.AgentMode
 	if err != nil {
 		return nil, err
 	}
+
+	// 外部计费：按实际用量 SettleInTx
+	if b.externalBilling != nil && out.Meta.Mode != model.AgentModeAdmin && in.Credits > 0 {
+		intentID, err := b.externalBilling.FindIntentIDByBizID(ctx, "agent_call", call.ID)
+		if err != nil {
+			logger.Error("Agent 外部计费查找意图失败", zap.Uint64("agent_intent", call.ID), zap.Error(err))
+		} else if intentID != "" {
+			db := b.repo.GormDB()
+			txErr := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				return b.externalBilling.SettleInTx(ctx, tx, intentID, in.Credits)
+			})
+			if txErr != nil && !errors.Is(txErr, rainmind.ErrIntentNotBound) {
+				logger.Error("Agent 外部计费结算失败", zap.String("intent_id", intentID), zap.Error(txErr))
+			}
+			if b.externalOutbox != nil {
+				b.externalOutbox.Trigger()
+			}
+		}
+	}
+
 	return &SettleResult{Credits: settled.Credits, Charged: settled.Charged, Estimated: in.UsageEstimated, Shortfall: settled.Charged < settled.Credits, InputTokens: in.InputTokens}, nil
 }
 

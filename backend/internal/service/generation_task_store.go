@@ -556,7 +556,7 @@ func chargeOf(t *model.GenerationTask, target string) int {
 // 意图不存在（开关中途打开、旧任务、试跑）时静默跳过，不阻塞结算。
 // 成功传 chargeOf（实际消耗）；失败/取消/超时传 0（全额退）。
 func (s *GenerationTaskService) settleExternalBilling(ctx context.Context, tx repository.GenerationTaskTx, t *model.GenerationTask, target string) error {
-	intentID, err := s.externalBilling.FindIntentIDByTaskID(ctx, t.ID)
+	intentID, err := s.externalBilling.FindIntentIDByBizID(ctx, "task", t.ID)
 	if err != nil {
 		return err
 	}

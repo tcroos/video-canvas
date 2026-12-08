@@ -117,13 +117,13 @@ func (s *BillingService) CreateAndCharge(ctx context.Context, input ChargeInput)
 
 // BindInTx 必须在调用方的 PG 事务内执行。
 // 以 WHERE id=intentID AND status='charging' 的条件更新原子地将状态推进到 bound，
-// 同时记录关联的连镜任务 ID（taskID）供终态结算时查找。
+// 同时记录关联的业务单据 ID（bizID）和类型（bizType：task/drama_job/mkt_run/agent_call 等）。
 // 若 RowsAffected==0（意图已被 Outbox 孤儿扫描抢占），返回 ErrBindConflict，调用方应让事务回滚。
-func (s *BillingService) BindInTx(ctx context.Context, tx *gorm.DB, intentID, chargeID string, charged int, taskID uint64) error {
+func (s *BillingService) BindInTx(ctx context.Context, tx *gorm.DB, intentID, chargeID string, charged int, bizID uint64, bizType string) error {
 	res := tx.WithContext(ctx).Exec(
-		`UPDATE billing_intents SET status=?, rainmind_charge_id=?, charged=?, task_id=?, updated_at=now()
+		`UPDATE billing_intents SET status=?, rainmind_charge_id=?, charged=?, task_id=?, biz_type=?, updated_at=now()
 		 WHERE id=? AND status=?`,
-		StatusBound, chargeID, charged, int64(taskID), intentID, StatusCharging,
+		StatusBound, chargeID, charged, int64(bizID), bizType, intentID, StatusCharging,
 	)
 	if res.Error != nil {
 		return fmt.Errorf("rainmind: bind intent: %w", res.Error)
@@ -134,18 +134,24 @@ func (s *BillingService) BindInTx(ctx context.Context, tx *gorm.DB, intentID, ch
 	return nil
 }
 
-// FindIntentIDByTaskID 按连镜任务 ID 查找关联的计费意图 ID。
-// 一个任务至多一个非 failed/cancelled 意图；不存在时返回 ""，nil。
-func (s *BillingService) FindIntentIDByTaskID(ctx context.Context, taskID uint64) (string, error) {
+// FindIntentIDByBizID 按业务类型和业务单据 ID 查找关联的计费意图 ID。
+// 一个业务单据至多一个非 failed/cancelled/manual_review 的活跃意图。
+// 不存在时返回 ""，nil。
+func (s *BillingService) FindIntentIDByBizID(ctx context.Context, bizType string, bizID uint64) (string, error) {
 	var id string
 	err := s.db.WithContext(ctx).Raw(
-		`SELECT id FROM billing_intents WHERE task_id=? AND status NOT IN (?,?,?) LIMIT 1`,
-		int64(taskID), StatusFailed, StatusCancelled, StatusManualReview,
+		`SELECT id FROM billing_intents WHERE biz_type=? AND task_id=? AND status NOT IN (?,?,?) LIMIT 1`,
+		bizType, int64(bizID), StatusFailed, StatusCancelled, StatusManualReview,
 	).Scan(&id).Error
 	if err != nil {
-		return "", fmt.Errorf("rainmind: find intent by task %d: %w", taskID, err)
+		return "", fmt.Errorf("rainmind: find intent by %s/%d: %w", bizType, bizID, err)
 	}
 	return id, nil
+}
+
+// FindIntentIDByTaskID 按连镜任务 ID 查找关联的计费意图 ID（generation task 专用）。
+func (s *BillingService) FindIntentIDByTaskID(ctx context.Context, taskID uint64) (string, error) {
+	return s.FindIntentIDByBizID(ctx, "task", taskID)
 }
 
 // SettleInTx 必须在调用方的 PG 事务内执行（通常在任务结算事务里）。

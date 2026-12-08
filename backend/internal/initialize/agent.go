@@ -22,6 +22,7 @@ import (
 	"video-canvas/internal/pkg/ws"
 	"video-canvas/internal/provider"
 	"video-canvas/internal/provider/webaccess"
+	"video-canvas/internal/rainmind"
 	"video-canvas/internal/repository"
 	"video-canvas/internal/router"
 	"video-canvas/internal/service"
@@ -85,6 +86,10 @@ type agentDeps struct {
 	ipAllowed func(net.IP) bool
 	// broadcaster 是浏览器 WebSocket 的广播器；durable 模式下 Agent 服务推来的事件经它发出
 	broadcaster ws.Broadcaster
+	// 外部计费（RainMind M2-B step 3）：nil 表示关闭
+	externalBilling  *rainmind.BillingService
+	externalOutbox   *rainmind.Outbox
+	getExternalUser  func(ctx context.Context, userID uint64) (string, error)
 }
 
 // webToolNames 是联网工具的名字：关掉联网时从下发给 Agent 的工具里去掉。
@@ -121,9 +126,13 @@ func newAgentRuntime(cfg *config.Config, d agentDeps) (*agentRuntime, error) {
 		return nil, fmt.Errorf("监听平台 API 地址失败：%w", err)
 	}
 	web, _ := AgentWebAccess(ac, d.ipAllowed)
+	var billingOpts []agentsvc.AgentBillingOption
+	if d.externalBilling != nil && d.getExternalUser != nil {
+		billingOpts = append(billingOpts, agentsvc.WithExternalBilling(d.externalBilling, d.externalOutbox, d.getExternalUser))
+	}
 	bridge := agentsvc.NewAgentBridge(agentsvc.BridgeDeps{
 		Admin: d.admin,
-		Repo:  d.repo, Canvas: d.canvas, Agent: d.agent, Billing: agentsvc.NewAgentBilling(d.repo),
+		Repo:  d.repo, Canvas: d.canvas, Agent: d.agent, Billing: agentsvc.NewAgentBilling(d.repo, billingOpts...),
 		Registry: d.registry, Secrets: d.secrets, Tasks: d.tasks, Assets: d.assets, AssetLinks: d.assetLinks, Frames: d.frames, FrameStore: d.frameStore, Streamer: llmgateway.New(llmgateway.Options{IPAllowed: d.ipAllowed, Observer: llmlog.Observer{}}), Skills: d.skills, Web: web, RunUsage: d.repo,
 		Drama: d.drama, DramaSegments: d.segments, DramaApprovalKey: []byte(ac.ServiceToken),
 	})

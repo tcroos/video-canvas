@@ -312,7 +312,7 @@ func (s *GenerationTaskService) createOneExternal(ctx context.Context, task *mod
 		if !ok {
 			return errors.New("rainmind: 仓储未实现 GormDB() 接口")
 		}
-		if err := s.externalBilling.BindInTx(ctx, txDB.GormDB(), chargeResult.IntentID, chargeResult.ChargeID, chargeResult.ChargedAmount, task.ID); err != nil {
+		if err := s.externalBilling.BindInTx(ctx, txDB.GormDB(), chargeResult.IntentID, chargeResult.ChargeID, chargeResult.ChargedAmount, task.ID, "task"); err != nil {
 			return err // ErrBindConflict → 整体回滚
 		}
 		return tx.EnqueueTask(ctx, task)

@@ -226,7 +226,7 @@ func TestHappyPath_Settled(t *testing.T) {
 	// BindInTx 成功
 	var rowsOK int64
 	tx := db.Begin()
-	if err := svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 999); err != nil {
+	if err := svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 999, "task"); err != nil {
 		tx.Rollback()
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestHappyPath_PartialRefund(t *testing.T) {
 		ExternalUserID: "u2", Amount: 10, Model: "m", UsageKind: "image", Description: "d", IdempotencyKey: "charge-k2",
 	})
 	tx := db.Begin()
-	_ = svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 998)
+	_ = svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 998, "task")
 	tx.Commit()
 
 	tx2 := db.Begin()
@@ -344,7 +344,7 @@ func TestBindInTx_AfterOrphanClaimed(t *testing.T) {
 	db.Exec("UPDATE billing_intents SET status=? WHERE id=?", StatusCancelling, result.IntentID)
 
 	tx := db.Begin()
-	err := svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 997)
+	err := svc.BindInTx(context.Background(), tx, result.IntentID, result.ChargeID, result.ChargedAmount, 997, "task")
 	tx.Rollback()
 	if err != ErrBindConflict {
 		t.Fatalf("want ErrBindConflict, got %v", err)

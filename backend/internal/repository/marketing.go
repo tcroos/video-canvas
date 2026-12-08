@@ -99,6 +99,9 @@ func NewMarketingRepository(db *gorm.DB) *MarketingRepository { return &Marketin
 // SetEnqueuer 在依赖装配时绑定事务队列（队列运行时晚于仓储创建）。
 func (r *MarketingRepository) SetEnqueuer(e MarketingEnqueuer) { r.enq = e }
 
+// GormDB 暴露当前事务 *gorm.DB，供外部计费等需要在同一事务执行任意 SQL 的调用方使用。
+func (r *MarketingRepository) GormDB() *gorm.DB { return r.db }
+
 // WithTx 只通过此入口开启营销事务；事务内只用 tx 参数。
 func (r *MarketingRepository) WithTx(ctx context.Context, fn func(MarketingTx) error) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return fn(&MarketingRepository{db: tx, enq: r.enq}) })

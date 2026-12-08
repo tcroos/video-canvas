@@ -19,6 +19,9 @@ type AgentRepository struct {
 // NewAgentRepository 创建仓储。
 func NewAgentRepository(db *gorm.DB) *AgentRepository { return &AgentRepository{db: db} }
 
+// GormDB 暴露底层 *gorm.DB，供外部计费意图绑定与结算的微事务使用（外部计费关闭时不调用）。
+func (r *AgentRepository) GormDB() *gorm.DB { return r.db }
+
 // emptyJSON 把空 JSON 补成默认值：jsonb 列是 NOT NULL，nil 会写成 NULL 导致失败。
 func emptyJSON(v datatypes.JSON, def string) datatypes.JSON {
 	if len(v) == 0 {

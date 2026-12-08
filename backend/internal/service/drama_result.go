@@ -7,13 +7,14 @@ import (
 	"strings"
 	"time"
 
+	"go.uber.org/zap"
+
 	"video-canvas/internal/drama"
 	"video-canvas/internal/model"
 	"video-canvas/internal/pkg/errcode"
 	"video-canvas/internal/pkg/logger"
+	"video-canvas/internal/rainmind"
 	"video-canvas/internal/repository"
-
-	"go.uber.org/zap"
 )
 
 // applyDramaOutput 写回已经通过结构校验的项目和集数据。
@@ -149,6 +150,12 @@ func (s *DramaService) finishTx(ctx context.Context, tx repository.DramaTx, j *m
 	if e := settleDramaCredit(ctx, tx, j, status, cost); e != nil {
 		return e
 	}
+	// 外部计费：同一事务内推进意图状态（失败/取消传 0 全额退，成功传实际消耗积分）
+	if s.externalBilling != nil && j.Step != "compose" {
+		if err := s.settleExternalDramaJob(ctx, tx, j.ID, cost); err != nil {
+			return err
+		}
+	}
 	now := time.Now()
 	fields := map[string]any{"status": status, "credits": cost, "error_code": code, "error_message": message, "finished_at": now}
 	if status == "succeeded" {
@@ -255,6 +262,10 @@ func (s *DramaService) failDrama(ctx context.Context, j *model.DramaJob, cause e
 			zap.String("error", cause.Error()), zap.Int("credits", j.Credits), zap.Int("refunded", j.FrozenCredits-j.Credits), zap.Bool("paused", paused),
 			zap.Bool(logger.FieldNeedsAttention, strings.HasPrefix(dramaErrorType(cause), "compose_")))
 	}
+	// 外部计费：事务提交后 Outbox 即时触发退款扫描
+	if s.externalOutbox != nil {
+		s.externalOutbox.Trigger()
+	}
 	return nil
 }
 
@@ -282,5 +293,30 @@ func (s *DramaService) dramaProgress(ctx context.Context, j *model.DramaJob, pro
 	}
 	j.Progress = progress
 	s.publish(ctx, j)
+	return nil
+}
+
+// settleExternalDramaJob 在任务终态的本地事务里推进外部计费意图。
+// 意图不存在（开关中途打开、旧任务、compose 步骤）时静默跳过。
+// cost = 0 表示全额退（失败/取消），cost > 0 表示实际消耗。
+func (s *DramaService) settleExternalDramaJob(ctx context.Context, tx repository.DramaTx, jobID uint64, cost int) error {
+	intentID, err := s.externalBilling.FindIntentIDByBizID(ctx, "drama_job", jobID)
+	if err != nil {
+		return err
+	}
+	if intentID == "" {
+		return nil
+	}
+	txDB, ok := tx.(repository.GormTxDB)
+	if !ok {
+		return errors.New("rainmind: drama 仓储未实现 GormDB() 接口")
+	}
+	if err := s.externalBilling.SettleInTx(ctx, txDB.GormDB(), intentID, cost); err != nil {
+		if errors.Is(err, rainmind.ErrIntentNotBound) {
+			logger.Warn("外部计费意图不在 bound 状态，跳过短剧结算", zap.String("intent_id", intentID))
+			return nil
+		}
+		return err
+	}
 	return nil
 }

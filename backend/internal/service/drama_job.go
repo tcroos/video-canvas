@@ -2,10 +2,16 @@ package service
 
 import (
 	"context"
+	crand "crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"go.uber.org/zap"
 
 	"video-canvas/internal/drama"
 	"video-canvas/internal/model"
@@ -13,9 +19,8 @@ import (
 	"video-canvas/internal/pkg/logger"
 	"video-canvas/internal/provider"
 	"video-canvas/internal/provider/modelcfg"
+	"video-canvas/internal/rainmind"
 	"video-canvas/internal/repository"
-
-	"go.uber.org/zap"
 )
 
 // Estimate 使用现有模型定价及相同请求范围估价，不冻结积分。
@@ -96,6 +101,12 @@ func (s *DramaService) createDramaJob(ctx context.Context, userID, id uint64, ap
 	if err != nil {
 		return nil, err
 	}
+
+	// 外部计费路径：事务外 HTTP 扣款，事务内 BindInTx
+	if s.externalBilling != nil && snap != nil && req.Step != "compose" {
+		return s.createDramaJobExternal(ctx, userID, id, approvalID, req, snap, initial, p)
+	}
+
 	var job *model.DramaJob
 	err = s.repo.WithTx(ctx, func(tx repository.DramaTx) error {
 		var e error
@@ -104,6 +115,65 @@ func (s *DramaService) createDramaJob(ctx context.Context, userID, id uint64, ap
 	})
 	if err != nil {
 		return nil, dramaError(err)
+	}
+	s.publish(ctx, job)
+	logDramaCreated(ctx, job, nil)
+	v := jobView(*job)
+	return &v, nil
+}
+
+// createDramaJobExternal 是外部计费开启时的 createDramaJob 路径：
+//  1. 估算积分（dramaQuote 以 nil eps 给出保守下限，实际在 tx 内计算）
+//  2. 事务外 HTTP /charge
+//  3. 建任务事务内 BindInTx（跳过本地积分冻结）
+//  4. 事务失败时 Compensate + Trigger
+func (s *DramaService) createDramaJobExternal(ctx context.Context, userID, id uint64, approvalID *uint64, req *model.DramaJobReq, snap *provider.Snapshot, initial int, p *model.DramaProject) (*model.DramaJobView, error) {
+	externalID, err := s.getExternalUser(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("获取外部用户 ID 失败: %w", err)
+	}
+	if externalID == "" {
+		return nil, errcode.ErrInsufficientCredits.WithMsg("该账号尚未关联外部积分账户")
+	}
+
+	// 保守估算积分（以空 eps 调 dramaQuote 得最小值）；实际额在 tx 内由 freezeDrama 计算
+	// 多退少不退：SettleInTx 封顶在 intent.amount，差额 Outbox 退回
+	estimate := max(dramaQuote(p, req.Step, nil, snap), 1)
+
+	billingKey := fmt.Sprintf("drama:job:%s", newBillingUUID())
+	chargeResult, err := s.externalBilling.CreateAndCharge(ctx, rainmind.ChargeInput{
+		ExternalUserID: externalID,
+		Amount:         estimate,
+		Model:          snap.Model.Key,
+		UsageKind:      "text",
+		Description:    "短剧:" + req.Step,
+		IdempotencyKey: billingKey,
+	})
+	if err != nil {
+		if rainmind.IsQuotaExceeded(err) {
+			return nil, errcode.ErrInsufficientCredits
+		}
+		return nil, fmt.Errorf("外部扣款失败: %w", err)
+	}
+
+	var job *model.DramaJob
+	txErr := s.repo.WithTx(ctx, func(tx repository.DramaTx) error {
+		var e error
+		// insertDramaJob 调 enqueue → freezeDrama；传入 intent 让 freezeDrama 跳过本地积分
+		job, e = s.insertDramaJobWithIntent(ctx, tx, userID, id, approvalID, req, snap, initial, chargeResult)
+		return e
+	})
+	if errors.Is(txErr, rainmind.ErrBindConflict) {
+		return nil, errcode.ErrInternal.WithMsg("计费绑定冲突，请重试")
+	}
+	if txErr != nil {
+		if cErr := s.externalBilling.Compensate(ctx, chargeResult.IntentID); cErr != nil {
+			logger.Error("短剧外部计费补偿失败", zap.String("intent_id", chargeResult.IntentID), zap.Error(cErr))
+		}
+		if s.externalOutbox != nil {
+			s.externalOutbox.Trigger()
+		}
+		return nil, dramaError(txErr)
 	}
 	s.publish(ctx, job)
 	logDramaCreated(ctx, job, nil)
@@ -363,6 +433,92 @@ func (s *DramaService) freezeDrama(ctx context.Context, tx repository.DramaTx, j
 	}
 	_, e = tx.InsertLedger(ctx, &model.CreditLedger{UserID: j.UserID, DramaJobID: &j.ID, Type: model.LedgerFreeze, Amount: j.FrozenCredits})
 	return e
+}
+
+// freezeDramaExternal 外部计费路径下替代 freezeDrama：只建任务记录（InsertJob 分配 ID），
+// 跳过本地积分冻结，然后 BindInTx 绑定外部计费意图。
+func (s *DramaService) freezeDramaExternal(ctx context.Context, tx repository.DramaTx, j *model.DramaJob, cr *rainmind.ChargeResult) error {
+	if e := tx.InsertJob(ctx, j); e != nil {
+		return e
+	}
+	txDB, ok := tx.(repository.GormTxDB)
+	if !ok {
+		return errors.New("rainmind: drama 仓储未实现 GormDB() 接口")
+	}
+	return s.externalBilling.BindInTx(ctx, txDB.GormDB(), cr.IntentID, cr.ChargeID, cr.ChargedAmount, j.ID, "drama_job")
+}
+
+// insertDramaJobWithIntent 在外部计费路径下替代 insertDramaJob：
+// 传入已扣款的意图，enqueue 时使用 freezeDramaExternal 而非 freezeDrama。
+func (s *DramaService) insertDramaJobWithIntent(ctx context.Context, tx repository.DramaTx, userID, id uint64, approvalID *uint64, req *model.DramaJobReq, snap *provider.Snapshot, initial int, cr *rainmind.ChargeResult) (*model.DramaJob, error) {
+	current, err := tx.Project(ctx, userID, id, true)
+	if err != nil {
+		return nil, err
+	}
+	if approvalID != nil {
+		job, err := tx.JobByApproval(ctx, userID, *approvalID)
+		if err == nil {
+			if job.DramaID != id {
+				return nil, errcode.ErrDramaNotFound
+			}
+			return job, nil
+		}
+		if !errors.Is(err, repository.ErrNotFound) {
+			return nil, err
+		}
+	}
+	selected, err := s.prepareDramaJob(ctx, tx, current, req)
+	if err != nil {
+		return nil, err
+	}
+	return s.enqueueExternal(ctx, tx, current, req, snap, selected, cr)
+}
+
+// enqueueExternal 外部计费版 enqueue：使用 freezeDramaExternal 替代 freezeDrama。
+func (s *DramaService) enqueueExternal(ctx context.Context, tx repository.DramaTx, p *model.DramaProject, req *model.DramaJobReq, snap *provider.Snapshot, eps []model.DramaEpisode, cr *rainmind.ChargeResult) (*model.DramaJob, error) {
+	scope := []int{}
+	for _, ep := range eps {
+		scope = append(scope, ep.No)
+	}
+	j := &model.DramaJob{UserID: p.UserID, DramaID: p.ID, Step: req.Step, Episodes: scope, Status: "queued", FrozenCredits: dramaQuote(p, req.Step, eps, snap), Lane: "user", InputJSON: []byte(`{}`), Output: []byte(`{}`), ModelID: snap.ModelRevisionID}
+	j.ApprovalID = nil // 外部计费路径暂不支持审批重试（approvalID 已在上层处理）
+	if req.Step == "analyze" || req.Step == "plan" || req.Step == "outline" {
+		j.Lane = "pipeline"
+	}
+	if e := s.snapshotDramaJob(ctx, tx, p, j, snap); e != nil {
+		return nil, e
+	}
+	if req.Step == "storyboard" {
+		if e := enqueueStoryboard(ctx, tx, j, req, eps); e != nil {
+			return nil, e
+		}
+	}
+	if req.Step == "asset_prompts" {
+		if e := prepareDramaAssetInput(ctx, tx, j); e != nil {
+			return nil, e
+		}
+	}
+	if e := s.freezeDramaExternal(ctx, tx, j, cr); e != nil {
+		return nil, e
+	}
+	status := p.Status
+	switch req.Step {
+	case "scripts":
+		status = "scripting"
+	}
+	if e := tx.UpdateProject(ctx, p.UserID, p.ID, p.Revision, map[string]any{"status": status, "text_model_id": snap.ModelRevisionID}); e != nil {
+		return nil, e
+	}
+	return j, nil
+}
+
+// newBillingUUID 生成外部计费的唯一键后缀（crypto/rand 失败时退化为时间戳）。
+func newBillingUUID() string {
+	b := make([]byte, 8)
+	if _, err := io.ReadFull(crand.Reader, b); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return fmt.Sprintf("%x", b)
 }
 
 // selectDramaEpisodes 统一估价与提交的步骤前置条件。

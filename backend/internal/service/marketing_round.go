@@ -3,11 +3,16 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+
+	"go.uber.org/zap"
 
 	"video-canvas/internal/marketing"
 	"video-canvas/internal/model"
 	"video-canvas/internal/pkg/errcode"
+	"video-canvas/internal/pkg/logger"
+	"video-canvas/internal/rainmind"
 	"video-canvas/internal/repository"
 )
 
@@ -144,12 +149,14 @@ func (s *MarketingService) insertRound(ctx context.Context, tx repository.Market
 }
 
 // insertRuns 写入环节运行并冻结它们的积分：账户锁内检查可用积分够不够（40001），每个环节一条冻结流水。
+// 外部计费开启时跳过本地积分操作（冻结由 RainMind 在 NewRound 中完成），只写入运行记录。
 func (s *MarketingService) insertRuns(ctx context.Context, tx repository.MarketingTx, userID uint64, runs []*model.MarketingStepRun) error {
 	total := 0
 	for _, r := range runs {
 		total += r.Frozen
 	}
-	if total > 0 {
+	if total > 0 && s.externalBilling == nil {
+		// 本地计费路径：检查余额、冻结积分
 		initial, err := s.initialCredits(ctx)
 		if err != nil {
 			return err
@@ -170,14 +177,14 @@ func (s *MarketingService) insertRuns(ctx context.Context, tx repository.Marketi
 		if err := tx.InsertRun(ctx, r); err != nil {
 			return err
 		}
-		if r.Frozen <= 0 {
+		if r.Frozen <= 0 || s.externalBilling != nil {
 			continue
 		}
 		if _, err := tx.InsertLedger(ctx, &model.CreditLedger{UserID: userID, MarketingRunID: &r.ID, Type: model.LedgerFreeze, Amount: r.Frozen}); err != nil {
 			return err
 		}
 	}
-	if total > 0 {
+	if total > 0 && s.externalBilling == nil {
 		return tx.AddCredit(ctx, userID, 0, total)
 	}
 	return nil
@@ -235,6 +242,34 @@ func (s *MarketingService) NewRound(ctx context.Context, userID, projectID uint6
 		return nil, err
 	}
 	var round *model.MarketingRound
+
+	// 外部计费：事务外 HTTP 扣款（round.Frozen = spec.costs.total()），事务内 BindInTx 绑定
+	var externalIntent *rainmind.ChargeResult
+	if s.externalBilling != nil && spec.costs.total() > 0 {
+		externalID, err := s.getExternalUser(ctx, userID)
+		if err != nil {
+			return nil, fmt.Errorf("获取外部用户 ID 失败: %w", err)
+		}
+		if externalID == "" {
+			return nil, errcode.ErrInsufficientCredits.WithMsg("该账号尚未关联外部积分账户")
+		}
+		cr, err := s.externalBilling.CreateAndCharge(ctx, rainmind.ChargeInput{
+			ExternalUserID: externalID,
+			Amount:         spec.costs.total(),
+			Model:          "marketing",
+			UsageKind:      "text",
+			Description:    "营销写脚本",
+			IdempotencyKey: fmt.Sprintf("mkt:round:%s", newBillingUUID()),
+		})
+		if err != nil {
+			if rainmind.IsQuotaExceeded(err) {
+				return nil, errcode.ErrInsufficientCredits
+			}
+			return nil, fmt.Errorf("外部扣款失败: %w", err)
+		}
+		externalIntent = cr
+	}
+
 	err = s.repo.WithTx(ctx, func(tx repository.MarketingTx) error {
 		locked, err := tx.Project(ctx, userID, projectID, true)
 		if mktNotFound(err) {
@@ -245,9 +280,28 @@ func (s *MarketingService) NewRound(ctx context.Context, userID, projectID uint6
 		}
 		spec.hasFacts = len(locked.Product) > 0
 		round, err = s.insertRound(ctx, tx, locked, spec)
-		return err
+		if err != nil {
+			return err
+		}
+		// 外部计费：BindInTx 绑定外部意图到 round.ID
+		if externalIntent != nil {
+			txDB, ok := tx.(repository.GormTxDB)
+			if !ok {
+				return errors.New("rainmind: marketing 仓储未实现 GormDB() 接口")
+			}
+			return s.externalBilling.BindInTx(ctx, txDB.GormDB(), externalIntent.IntentID, externalIntent.ChargeID, externalIntent.ChargedAmount, round.ID, "mkt_round")
+		}
+		return nil
 	})
 	if err != nil {
+		if externalIntent != nil {
+			if cErr := s.externalBilling.Compensate(ctx, externalIntent.IntentID); cErr != nil {
+				logger.Error("营销外部计费补偿失败", zap.String("intent_id", externalIntent.IntentID), zap.Error(cErr))
+			}
+			if s.externalOutbox != nil {
+				s.externalOutbox.Trigger()
+			}
+		}
 		return nil, err
 	}
 	return s.viewAndPush(ctx, userID, round.ID)
@@ -279,10 +333,19 @@ func (s *MarketingService) CancelRound(ctx context.Context, userID, roundID uint
 		if err := s.releaseRewriting(ctx, tx, r.ID); err != nil {
 			return err
 		}
+		// 外部计费：取消时全额退（cost=0）
+		if s.externalBilling != nil {
+			if err := s.settleExternalMktRound(ctx, tx, r.ID, 0); err != nil {
+				return err
+			}
+		}
 		return tx.UpdateRound(ctx, r.ID, map[string]any{"status": model.MarketingRoundCanceled, "error": ""})
 	})
 	if err != nil {
 		return nil, err
+	}
+	if s.externalOutbox != nil {
+		s.externalOutbox.Trigger()
 	}
 	return s.viewAndPush(ctx, userID, roundID)
 }
@@ -303,9 +366,10 @@ func (s *MarketingService) closeRun(ctx context.Context, tx repository.Marketing
 
 // settleRun 结算一个环节运行的冻结：扣 charged，其余退回，写 settle / refund 流水，更新账户和轮次累计。
 // 调用方保证同一运行只结算一次（UpdateRunIf 的状态迁移）；流水唯一索引是最后一道防线。
+// 外部计费开启时跳过本地积分操作，只更新 run.Charged / round.Charged（终态由 checkRoundDone/CancelRound 统一 SettleInTx）。
 func (s *MarketingService) settleRun(ctx context.Context, tx repository.MarketingTx, run *model.MarketingStepRun, charged int) error {
 	charged = min(max(charged, 0), run.Frozen)
-	if run.Frozen > 0 {
+	if run.Frozen > 0 && s.externalBilling == nil {
 		if _, err := tx.LockCredit(ctx, run.UserID); err != nil {
 			return err
 		}

@@ -18,6 +18,7 @@ import (
 	"video-canvas/internal/pkg/idcodec"
 	"video-canvas/internal/pkg/logger"
 	"video-canvas/internal/provider"
+	"video-canvas/internal/rainmind"
 	"video-canvas/internal/repository"
 	"video-canvas/internal/stepkit"
 )
@@ -422,12 +423,21 @@ func (s *MarketingService) finalizeRound(ctx context.Context, roundID uint64) (b
 		if len(scripts) == 0 {
 			fields["status"], fields["error"] = model.MarketingRoundFailed, roundFailure(latest)
 		}
+		// 外部计费：在同一事务内结算轮次意图
+		if s.externalBilling != nil {
+			if err := s.settleExternalMktRound(ctx, tx, roundID, r.Charged); err != nil {
+				return err
+			}
+		}
 		return tx.UpdateRound(ctx, roundID, fields)
 	})
 	if err != nil {
 		return false, err
 	}
 	if final {
+		if s.externalOutbox != nil {
+			s.externalOutbox.Trigger()
+		}
 		if r, err := s.repo.RoundByID(ctx, roundID, false); err == nil {
 			s.pushRound(ctx, r.UserID, roundID)
 		}
@@ -517,4 +527,29 @@ func applyFacts(facts marketing.ProductFacts, projectID uint64) func(context.Con
 		}
 		return tx.UpdateProject(ctx, projectID, fields)
 	}
+}
+
+// settleExternalMktRound 在轮次终态的本地事务里推进外部计费意图。
+// actualCharged = round.Charged（所有环节运行实际消耗之和，由 settleRun 累积写入）。
+// 意图不存在（开关中途打开、旧数据）时静默跳过。
+func (s *MarketingService) settleExternalMktRound(ctx context.Context, tx repository.MarketingTx, roundID uint64, actualCharged int) error {
+	intentID, err := s.externalBilling.FindIntentIDByBizID(ctx, "mkt_round", roundID)
+	if err != nil {
+		return err
+	}
+	if intentID == "" {
+		return nil
+	}
+	txDB, ok := tx.(repository.GormTxDB)
+	if !ok {
+		return errors.New("rainmind: marketing 仓储未实现 GormDB() 接口")
+	}
+	if err := s.externalBilling.SettleInTx(ctx, txDB.GormDB(), intentID, actualCharged); err != nil {
+		if errors.Is(err, rainmind.ErrIntentNotBound) {
+			logger.Warn("外部计费意图不在 bound 状态，跳过营销结算", zap.Uint64("round_id", roundID))
+			return nil
+		}
+		return err
+	}
+	return nil
 }

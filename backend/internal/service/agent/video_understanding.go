@@ -105,7 +105,7 @@ func (b *AgentBridge) understandVideo(ctx context.Context, tc *toolCall, ref can
 	if err != nil {
 		return nil, fail("视频请求无法构建")
 	}
-	call, err := b.d.Billing.Begin(ctx, &run, tc.sess.modelKey)
+	call, err := b.d.Billing.Begin(ctx, &run, tc.sess.modelKey, snap.Model.Pricing, caps, inputChars)
 	if err != nil {
 		return nil, errcode.ErrInternal
 	}

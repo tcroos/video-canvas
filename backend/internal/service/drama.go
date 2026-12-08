@@ -18,6 +18,7 @@ import (
 	"video-canvas/internal/pkg/idcodec"
 	"video-canvas/internal/pkg/ws"
 	"video-canvas/internal/provider"
+	"video-canvas/internal/rainmind"
 	"video-canvas/internal/repository"
 )
 
@@ -102,6 +103,11 @@ type DramaDeps struct {
 	// Covers 和 CoverURL 给列表配封面；任一为空时列表不返回封面。
 	Covers   DramaCoverReader
 	CoverURL func(key string) string
+
+	// 外部计费（RainMind M2-B step 3）：均为 nil 时关闭，100% 走本地 user_credits。
+	ExternalBilling       *rainmind.BillingService
+	ExternalBillingOutbox *rainmind.Outbox
+	GetExternalUserID     func(ctx context.Context, userID uint64) (string, error)
 }
 
 // DramaService 短剧项目和固定流水线的业务入口。
@@ -124,11 +130,19 @@ type DramaService struct {
 	covers       DramaCoverReader
 	coverURL     func(key string) string
 	retryDelays  []time.Duration // 文本模型遇到限流 / 上游故障时每次重试前等多久，次数即重试上限
+
+	externalBilling *rainmind.BillingService
+	externalOutbox  *rainmind.Outbox
+	getExternalUser func(ctx context.Context, userID uint64) (string, error)
 }
 
 // NewDramaService 创建短剧服务，不启动后台任务。
 func NewDramaService(d DramaDeps) *DramaService {
-	return &DramaService{scriptCanvas: d.ScriptCanvas, settings: d.Settings, presets: d.Presets, skills: d.Skills, repo: d.Repo, registry: d.Registry, streamer: d.Streamer, secrets: d.Secrets, canvas: d.Canvas, bc: d.Broadcaster, credits: d.Credits, canvasAssets: d.CanvasAssets, segments: d.Segments, compose: d.Compose, assets: d.Assets, covers: d.Covers, coverURL: d.CoverURL, retryDelays: dramaRetryDelays}
+	s := &DramaService{scriptCanvas: d.ScriptCanvas, settings: d.Settings, presets: d.Presets, skills: d.Skills, repo: d.Repo, registry: d.Registry, streamer: d.Streamer, secrets: d.Secrets, canvas: d.Canvas, bc: d.Broadcaster, credits: d.Credits, canvasAssets: d.CanvasAssets, segments: d.Segments, compose: d.Compose, assets: d.Assets, covers: d.Covers, coverURL: d.CoverURL, retryDelays: dramaRetryDelays}
+	s.externalBilling = d.ExternalBilling
+	s.externalOutbox = d.ExternalBillingOutbox
+	s.getExternalUser = d.GetExternalUserID
+	return s
 }
 
 // Create 校验原文和风格，在同一事务建立项目、画布与首个研读任务。
