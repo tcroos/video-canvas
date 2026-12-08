@@ -15,6 +15,7 @@ import (
 	"video-canvas/internal/migration"
 	"video-canvas/internal/pkg/logger"
 	"video-canvas/internal/provider/queue"
+	"video-canvas/internal/rainmind"
 	"video-canvas/pkg/version"
 )
 
@@ -36,6 +37,9 @@ func NewDB(cfg config.Database) (*gorm.DB, error) {
 		}
 		if err := MigrateQueue(ctx, db); err != nil {
 			return nil, err
+		}
+		if err := rainmind.EnsureSchema(ctx, db); err != nil {
+			return nil, fmt.Errorf("rainmind schema: %w", err)
 		}
 	}
 	return db, nil

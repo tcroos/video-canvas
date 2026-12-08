@@ -35,6 +35,7 @@ import (
 	"video-canvas/internal/provider/plugin"
 	"video-canvas/internal/provider/pluginrunner"
 	"video-canvas/internal/provider/queue"
+	"video-canvas/internal/rainmind"
 	"video-canvas/internal/release"
 	"video-canvas/internal/repository"
 	"video-canvas/internal/router"
@@ -67,6 +68,8 @@ type App struct {
 	cliDevices          *service.CLIDeviceCleaner // 命令行设备授权清理器；后台每天清理过期的设备码
 	observe             *agentsvc.ObserveService  // Agent 运行观测；后台每天清理超过 30 天的工具参数和结果
 	payment             *service.PaymentService   // 积分充值；后台每 30 秒补单、处理超时订单
+	externalBilling     *rainmind.Outbox           // RainMind 外部计费退款 Outbox；ExternalBilling.Enabled=false 时为 nil
+	rainmindBilling     *rainmind.BillingService   // RainMind 外部计费状态机原语；M2-B 第 2 步由业务链路消费
 }
 
 // NewApp 初始化基础设施并手动组装依赖：repository -> service -> handler -> router。
@@ -392,6 +395,15 @@ func NewApp(cfg *config.Config) (*App, error) {
 	// 积分充值与支付：渠道密钥复用 AI 配置的加密存储，入账走积分账户的同一套行锁与流水；回调、补单、后台管理都在这里装配
 	pay := wirePayment(db, hub, aiCfgSvc, settingsSvc, auditRepo, outboundIPPolicy(cfg))
 
+	// 外部计费（RainMind）：仅 ExternalBilling.Enabled=true 时初始化，关闭时零副作用
+	var externalBillingOutbox *rainmind.Outbox
+	var externalBillingSvc *rainmind.BillingService
+	if cfg.ExternalBilling.Enabled {
+		rmClient := rainmind.NewClient(cfg.ExternalBilling.BaseURL, cfg.ExternalBilling.Secret)
+		externalBillingSvc = rainmind.NewBillingService(db, rmClient)
+		externalBillingOutbox = rainmind.NewOutbox(db, rmClient)
+	}
+
 	// 鉴权用的用户状态查询：RequireActive 与 RequireAdmin / RequireSuperAdmin 共用同一套（Redis 缓存，无 Redis 直接查库）。
 	// 封禁、改角色、重置密码时由 UserService.InvalidateUser 主动删缓存，所以不再需要进程内的角色缓存
 	stateLookup := func(ctx context.Context, id uint64) (*middleware.UserState, error) {
@@ -526,6 +538,8 @@ func NewApp(cfg *config.Config) (*App, error) {
 		cliDevices:          service.NewCLIDeviceCleaner(cliDeviceRepo, nil),
 		observe:             observeSvc,
 		payment:             pay.svc,
+		externalBilling:     externalBillingOutbox,
+		rainmindBilling:     externalBillingSvc,
 		server: &http.Server{
 			Addr:         cfg.Server.Addr(),
 			Handler:      engineHTTP,
@@ -745,6 +759,20 @@ func (a *App) Run(ctx context.Context) error {
 		payCancel()
 		<-payDone
 	}()
+
+	// 外部计费退款 Outbox：仅 Enabled=true 时非 nil，先于关库停止
+	if a.externalBilling != nil {
+		ebCtx, ebCancel := context.WithCancel(context.Background())
+		ebDone := make(chan struct{})
+		go func() {
+			defer close(ebDone)
+			a.externalBilling.Run(ebCtx, 30*time.Second)
+		}()
+		defer func() {
+			ebCancel()
+			<-ebDone
+		}()
+	}
 
 	if a.agent != nil {
 		go a.agent.serve()

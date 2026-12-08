@@ -19,9 +19,10 @@ type Config struct {
 	AI       AI       `mapstructure:"ai"`
 	Storage  Storage  `mapstructure:"storage"`
 	Agent    Agent    `mapstructure:"agent"`
-	Drama    Drama    `mapstructure:"drama"`
-	Canvas   Canvas   `mapstructure:"canvas"`
-	Update   Update   `mapstructure:"update"`
+	Drama           Drama           `mapstructure:"drama"`
+	Canvas          Canvas          `mapstructure:"canvas"`
+	Update          Update          `mapstructure:"update"`
+	ExternalBilling ExternalBilling `mapstructure:"external_billing"`
 }
 
 // Canvas contains rollout settings for ordinary canvases.
@@ -36,6 +37,15 @@ type Drama struct {
 
 // DefaultUpdateRepo 是检查新版本用的 GitHub 仓库。
 const DefaultUpdateRepo = "zaylora/video-canvas"
+
+// ExternalBilling 是连镜向 RainMind 外部计费接口的配置。
+// 仅当 Enabled=true 时初始化客户端和 Outbox 协程；关闭时零副作用。
+// Secret 低于 32 字节时 RainMind 侧会返回 404，启动时不主动校验，让 Outbox 或调用方感知。
+type ExternalBilling struct {
+	Enabled bool   `mapstructure:"enabled"`
+	BaseURL string `mapstructure:"base_url"` // 如 http://rainmind:3000，不带末尾斜杠
+	Secret  string `mapstructure:"secret"`   // 对应 RainMind INTERNAL_BILLING_SECRET，≥32 字节
+}
 
 // Update 是后台「检查新版本」的配置：读 GitHub Releases 的最新正式版本，只提示、不自动升级。
 type Update struct {
@@ -291,6 +301,7 @@ func Load(path string) (*Config, error) {
 		"agent.enabled", "agent.url", "agent.bridge_url", "agent.bridge_addr", "agent.service_token", "agent.web_enabled", "agent.searxng_url", "agent.disabled_tools",
 		"storage.s3.endpoint", "storage.s3.region", "storage.s3.bucket", "storage.s3.access_key", "storage.s3.secret_key",
 		"storage.s3.use_ssl", "storage.s3.public_base_url", "storage.s3.path_prefix",
+		"external_billing.enabled", "external_billing.base_url", "external_billing.secret",
 	} {
 		_ = v.BindEnv(key)
 	}
