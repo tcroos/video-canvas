@@ -491,7 +491,7 @@ func (s *GenerationTaskService) finishWithCanvasMedia(ctx context.Context, id ui
 		if t.IsTest {
 			return nil
 		}
-		if err := settleLedger(ctx, tx, t, target); err != nil {
+		if err := settleLedger(ctx, tx, t, target, s.externalBilling != nil); err != nil {
 			return err
 		}
 		// 外部计费：同一事务里推进意图状态（SettleInTx）
@@ -583,7 +583,13 @@ func (s *GenerationTaskService) settleExternalBilling(ctx context.Context, tx re
 // settleLedger 写结算 / 退款流水并解冻：成功时扣 charged_credits（没有则扣冻结额），多冻结的部分再写一笔 refund；
 // 失败 / 超时全额退回；取消默认全额退回，只有已进入生成的用户取消会带上 charged_credits，按它扣费、不退。
 // 流水 UNIQUE(task_id, type) 保证重复结算只生效一次。
-func settleLedger(ctx context.Context, tx repository.GenerationTaskTx, t *model.GenerationTask, target string) error {
+// 外部计费模式下余额与冻结都在 RainMind，本地 user_credits 没有该用户的账户，
+// 一律跳过本地流水与解冻（外部结算由 settleExternalBilling 在同一事务推进），
+// 避免 AddCredit 对不存在的行报 ErrNotFound 导致收尾事务无限重试。
+func settleLedger(ctx context.Context, tx repository.GenerationTaskTx, t *model.GenerationTask, target string, externalBilling bool) error {
+	if externalBilling {
+		return nil
+	}
 	frozen, charge := t.Credits, chargeOf(t, target)
 	entries := []model.CreditLedger{}
 	if charge > 0 || target == model.TaskSucceeded {
