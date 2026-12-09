@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import type { AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from "axios";
 import { parseCanvasVersions, stringifyCanvasVersions } from "../canvas/collaboration-version";
 import { clearSession } from "../storage/session";
-import { getToken } from "../storage/token";
+import { getLocalToken, getToken } from "../storage/token";
 import { studioEmbed, studioRefresh, studioSession } from "@/utils/studio-embed";
 import { getErrorAction } from "./error-actions";
 import { recordRequest, redactRequestBody, shouldLogRequest } from "./request-log";
@@ -206,17 +206,29 @@ instance.interceptors.response.use(
     }
 
     if (response.status === 401 && studioEmbed) {
-      const config = error.config as typeof error.config & { studioRetried?: boolean };
-      const account = studioSession()?.external_user_id;
-      if (config && !config.studioRetried && account && !config.signal?.aborted) {
-        const rejectedToken = config.headers.Authorization;
-        if (
-          (rejectedToken !== `Bearer ${getToken()}` || (await studioRefresh())) &&
-          account === studioSession()?.external_user_id &&
-          getToken()
-        ) {
-          return instance.request({ ...config, studioRetried: true } as typeof config);
+      // 融合改造：按请求携带 token 的来源分流。本地登录（localStorage token）的
+      // 请求 401 → 本地会话过期，走本地登出；仅嵌入会话（无本地 token）的请求才走
+      // SSO 续签重试。否则「嵌入 iframe 里手动登录的 admin 过期」会被 demo 身份
+      // 重放，变成 403 无权限死循环。
+      const requestToken = String(error.config?.headers?.Authorization || "").replace(/^Bearer /, "");
+      const localToken = getLocalToken();
+      if (localToken && requestToken === localToken) {
+        clearSession();
+      } else {
+        const config = error.config as typeof error.config & { studioRetried?: boolean };
+        const account = studioSession()?.external_user_id;
+        if (config && !config.studioRetried && account && !config.signal?.aborted) {
+          const rejectedToken = config.headers.Authorization;
+          if (
+            (rejectedToken !== `Bearer ${getToken()}` || (await studioRefresh())) &&
+            account === studioSession()?.external_user_id &&
+            getToken()
+          ) {
+            return instance.request({ ...config, studioRetried: true } as typeof config);
+          }
         }
+        // 嵌入会话续签无效：仅清嵌入会话，不动本地登录
+        clearSession();
       }
     } else if (response.status === 401) clearSession();
 
