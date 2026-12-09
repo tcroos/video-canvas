@@ -16,6 +16,7 @@ import {
 import { ImportCanvasButton } from "@/components/home/import-canvas-button";
 import { ImportResultDialog } from "@/components/home/import-result-dialog";
 import { Segmented } from "@/components/home/segmented";
+import { studioRequestRoute } from "@/utils/studio-embed";
 import { Button } from "@/components/ui/button";
 import { RECENT_CANVAS_LIMIT } from "@/constants/creation";
 import { useCanvasImport } from "@/hooks/use-canvas-import";
@@ -190,14 +191,23 @@ export default function CanvasList() {
           variant="chrome"
           label="作品范围"
           value={scope === "shared-drama" ? "shared-canvas" : scope}
-          onChange={setScope}
+          onChange={(next) => {
+            // 双画布切换：「经典画布」不是作品范围，选中即请求宿主跳回 RainMind 原生画布
+            if ((next as string) === "classic") {
+              studioRequestRoute("/canvas");
+              return;
+            }
+            setScope(next);
+          }}
           options={[
             { value: "all", label: "全部" },
             { value: "mine", label: "个人画布" },
             { value: "drama", label: "个人短剧" },
             { value: "shared-canvas", label: "共享给我" },
             { value: "marketing", label: "个人营销片" },
-          ]}
+            // 经典画布：宿主路由（RainMind 原生画布），非本页 scope，见 onChange 拦截
+            { value: "classic", label: "经典画布" },
+          ] as never}
         />
         <div className="ml-auto flex items-center gap-1">
           {showCanvases && (

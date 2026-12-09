@@ -137,3 +137,8 @@ export async function exchangeStudioTicket(data: Record<string, unknown>) {
     request.finish(false);
   }
 }
+
+/** 双画布切换：请求宿主（RainMind）跳转到指定站内路由（如经典画布 /canvas）。 */
+export function studioRequestRoute(path: string) {
+  studioMessage("REQUEST_ROUTE", { path });
+}
