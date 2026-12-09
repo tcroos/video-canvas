@@ -141,4 +141,10 @@ export async function exchangeStudioTicket(data: Record<string, unknown>) {
 /** 双画布切换：请求宿主（RainMind）跳转到指定站内路由（如经典画布 /canvas）。 */
 export function studioRequestRoute(path: string) {
   studioMessage("REQUEST_ROUTE", { path });
+  // 兜底：非嵌入模式（直接访问连镜）时 postMessage 无效果，直接跳转宿主地址
+  if (!studioEmbed && configuredParent) {
+    try {
+      location.assign(new URL(path, configuredParent).toString());
+    } catch { /* 忽略非法地址 */ }
+  }
 }

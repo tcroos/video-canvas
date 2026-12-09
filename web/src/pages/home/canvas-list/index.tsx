@@ -191,24 +191,24 @@ export default function CanvasList() {
           variant="chrome"
           label="作品范围"
           value={scope === "shared-drama" ? "shared-canvas" : scope}
-          onChange={(next) => {
-            // 双画布切换：「经典画布」不是作品范围，选中即请求宿主跳回 RainMind 原生画布
-            if ((next as string) === "classic") {
-              studioRequestRoute("/canvas");
-              return;
-            }
-            setScope(next);
-          }}
+          onChange={setScope}
           options={[
             { value: "all", label: "全部" },
             { value: "mine", label: "个人画布" },
             { value: "drama", label: "个人短剧" },
             { value: "shared-canvas", label: "共享给我" },
             { value: "marketing", label: "个人营销片" },
-            // 经典画布：宿主路由（RainMind 原生画布），非本页 scope，见 onChange 拦截
-            { value: "classic", label: "经典画布" },
-          ] as never}
+          ]}
         />
+        {/* 双画布切换：点击请求宿主跳回 RainMind 原生画布（REQUEST_ROUTE） */}
+        <button
+          type="button"
+          onClick={() => studioRequestRoute("/canvas")}
+          className="ml-1 inline-flex h-8 items-center rounded-full border border-[var(--line-subtle,#e5e7eb)] bg-transparent px-3 text-[13px] font-medium text-[var(--ink-1,#374151)] transition hover:bg-[var(--surface-inset,#f3f4f6)]"
+          title="切换到经典画布（RainMind 原生）"
+        >
+          经典画布
+        </button>
         <div className="ml-auto flex items-center gap-1">
           {showCanvases && (
             <ImportCanvasButton importing={canvasImport.importing} onPick={canvasImport.pick} />
