@@ -22,16 +22,16 @@ export default function MarketingListPage() {
 
   return (
     <div className="mx-auto w-full max-w-320 px-4 pb-24 md:px-10">
-      <section className="pt-4 md:pt-6">
+      <section className="pt-9 md:pt-[clamp(64px,12svh,132px)]">
         <h1 className="font-display text-center text-[26px] leading-tight font-black tracking-wide md:text-[34px]">
           把商品交给 <span className="text-beam">营销工作室</span>
         </h1>
-        <div className="mx-auto mt-6 w-full max-w-270 md:mt-7">
+        <div className="mx-auto mt-6 w-full max-w-270 md:mt-9">
           <MarketingComposer />
         </div>
       </section>
 
-      <section className="mt-12 md:mt-14">
+      <section className="mx-auto mt-12 w-full max-w-270 md:mt-16">
         <div className="mb-5 flex items-center gap-2">
           <h2 className="text-[17px] font-semibold">我的营销片</h2>
           {total > 0 && <span className="text-muted-foreground text-sm tabular-nums">{total}</span>}

@@ -1,9 +1,17 @@
 /** 作品页的范围：全部（画布、短剧和营销片混排）、个人画布、个人短剧、个人营销片 */
-export type WorksScope = "all" | "mine" | "drama" | "shared-canvas" | "shared-drama" | "marketing";
+export type WorksScope =
+  | "all"
+  | "mine"
+  | "classic"
+  | "drama"
+  | "shared-canvas"
+  | "shared-drama"
+  | "marketing";
 
 const SCOPES: readonly WorksScope[] = [
   "all",
   "mine",
+  "classic",
   "drama",
   "shared-canvas",
   "shared-drama",
@@ -16,6 +24,14 @@ const SCOPES: readonly WorksScope[] = [
  */
 export function parseWorksScope(raw: string | null): WorksScope {
   return SCOPES.includes(raw as WorksScope) ? (raw as WorksScope) : "mine";
+}
+
+/** 嵌入时明确写入默认分类，避免下一次渲染落回此前记住的分类。 */
+export function worksScopeSearchParams(
+  scope: WorksScope,
+  embedded: boolean,
+): Record<string, string> {
+  return scope === "mine" && !embedded ? {} : { scope };
 }
 
 /** 混排后的一项：画布、短剧或营销片 */

@@ -1,5 +1,9 @@
 # 根目录运行时配置
 .env
+/.env.*
+!/.env.example
+/web/.env.*
+!/web/.env.example
 
 # 后端构建产物与运行时数据
 /backend/bin/

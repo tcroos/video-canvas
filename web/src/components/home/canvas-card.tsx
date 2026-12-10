@@ -179,7 +179,11 @@ export function CanvasCard({
             style={COVER_TRANSITION}
             className="size-full transition-transform group-hover/card:scale-[1.03] motion-reduce:group-hover/card:scale-100"
           >
-            <CanvasCover id={canvas.id} coverUrl={canvas.coverUrl} />
+            <CanvasCover
+              id={canvas.id}
+              coverUrl={canvas.coverUrl}
+              projectStyle={studioEmbed && variant === "panel"}
+            />
           </div>
         </div>
         {variant === "overlay" ? (

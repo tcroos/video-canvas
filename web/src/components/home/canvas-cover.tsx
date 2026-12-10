@@ -1,3 +1,5 @@
+import { FolderOpen } from "lucide-react";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { coverLayoutOf } from "@/utils/home/home";
 
@@ -69,6 +71,17 @@ const LAYOUTS = [
   </>,
 ];
 
+export function ProjectEmptyCover({ className }: { className?: string }) {
+  return (
+    <span
+      data-slot="project-empty-cover"
+      className={cn("bg-muted text-muted-foreground grid size-full place-items-center", className)}
+    >
+      <FolderOpen className="size-4" aria-hidden />
+    </span>
+  );
+}
+
 /**
  * 画布卡的封面：有封面图就铺图，没有就在画布同款点阵上画节点线框，
  * 布局按画布 id 固定，同一张画布每次看到的样子不变。
@@ -77,22 +90,27 @@ export function CanvasCover({
   id,
   coverUrl,
   className,
+  projectStyle = false,
 }: {
   id: string;
   coverUrl: string | null;
   className?: string;
+  projectStyle?: boolean;
 }) {
-  if (coverUrl) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (coverUrl && (!projectStyle || coverUrl !== failedUrl)) {
     return (
       <img
         src={coverUrl}
         alt=""
         loading="lazy"
         draggable={false}
+        onError={projectStyle ? () => setFailedUrl(coverUrl) : undefined}
         className={cn("size-full object-cover", className)}
       />
     );
   }
+  if (projectStyle) return <ProjectEmptyCover className={className} />;
   return (
     <div
       data-slot="canvas-cover"

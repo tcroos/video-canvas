@@ -145,6 +145,8 @@ export function studioRequestRoute(path: string) {
   if (!studioEmbed && configuredParent) {
     try {
       location.assign(new URL(path, configuredParent).toString());
-    } catch { /* 忽略非法地址 */ }
+    } catch {
+      /* 忽略非法地址 */
+    }
   }
 }

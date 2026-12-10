@@ -1,0 +1,183 @@
+.embedded-projects {
+  container-type: inline-size;
+  width: 100%;
+}
+.embedded-projects-main {
+  max-width: 1440px;
+  margin-inline: auto;
+  padding: 36px clamp(16px, 3cqi, 48px) 112px;
+}
+.embedded-projects h1 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+.embedded-projects .project-batch-icon {
+  width: 26px;
+  height: 19px;
+}
+.embedded-projects .project-tools {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 24px;
+  margin: 16px 0 24px;
+}
+.embedded-projects .project-scopes {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.embedded-projects .project-scopes [role="tablist"] {
+  gap: 4px;
+  padding: 4px;
+}
+.embedded-projects .project-scopes [role="tab"] {
+  height: 36px;
+  font-size: 13px;
+}
+.embedded-projects .project-search-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.embedded-projects [data-slot="asset-search"] {
+  width: 192px;
+  height: 36px;
+  border-radius: 10px;
+  box-shadow: none;
+  font-size: 13px;
+}
+.embedded-project-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 28px 20px;
+  align-items: start;
+}
+.embedded-projects .project-create {
+  display: flex;
+  aspect-ratio: 16/10;
+  flex-direction: column;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+  border-radius: 16px;
+  background: var(--chrome-hover);
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.embedded-projects .project-create:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.embedded-projects .project-create:disabled {
+  opacity: 0.5;
+}
+.embedded-projects .project-create svg {
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border-radius: 50%;
+  background: var(--background);
+}
+.embedded-projects .project-owned {
+  position: relative;
+  min-width: 0;
+}
+.embedded-projects .project-owned [data-slot="canvas-card"] > div:last-child,
+.embedded-projects .project-owned [data-slot="drama-card"] > [data-slot="dropdown-menu-trigger"],
+.embedded-projects
+  .project-owned
+  [data-slot="marketing-card"]
+  > [data-slot="dropdown-menu-trigger"] {
+  display: none;
+}
+.embedded-projects .project-owned [class*="aspect-"] {
+  border-radius: 16px;
+  --tw-ring-shadow: 0 0 transparent;
+  border: 0;
+}
+.embedded-projects .project-owned [class*="pt-3"] {
+  padding: 8px 0 0;
+}
+.embedded-projects .project-owned [class*="text-[15px]"] {
+  font-size: 14px;
+}
+.embedded-projects .project-owned [class*="text-[13px]"] {
+  font-size: 12px;
+}
+.embedded-projects .project-selectable[data-selecting] .project-more {
+  display: none;
+}
+.project-batch-dock {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  border-radius: 20px;
+  background: var(--popover);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 8px 24px var(--chrome-hover);
+}
+.embedded-projects .shared-empty {
+  grid-column: 1/-1;
+  padding-top: clamp(56px, 10vh, 104px);
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+@media (hover: none) {
+  .embedded-projects .project-more {
+    opacity: 1;
+  }
+}
+@container (min-width:1440px) {
+  .embedded-project-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@container (width < 1040px) {
+  .embedded-project-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .embedded-projects .project-tools {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .embedded-projects .project-search-tools {
+    justify-content: flex-end;
+  }
+}
+@container (width < 728px) {
+  .embedded-projects-main {
+    padding-top: 24px;
+  }
+  .embedded-projects h1 {
+    font-size: 24px;
+  }
+  .embedded-project-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 12px;
+  }
+  .embedded-projects [data-slot="asset-search"] {
+    flex: 1;
+    min-width: 0;
+  }
+}
+@container (width < 340px) {
+  .embedded-project-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

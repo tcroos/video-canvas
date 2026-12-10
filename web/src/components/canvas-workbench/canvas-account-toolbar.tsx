@@ -213,8 +213,6 @@ export function CanvasAccountToolbar({
   const username = displayName(me) || tokenUsername;
   const showAdmin = useCanEnterAdmin();
 
-  if (studioEmbed) return null;
-
   return (
     <div data-canvas-account-toolbar className="contents">
       <ChromePill>
@@ -240,7 +238,7 @@ export function CanvasAccountToolbar({
         </DropdownMenu>
       </ChromePill>
 
-      {usageCanvasId && (
+      {!studioEmbed && usageCanvasId && (
         <ProjectCreditUsagePill
           scope="canvas"
           projectId={usageCanvasId}
@@ -249,50 +247,49 @@ export function CanvasAccountToolbar({
           accountId={getCurrentUserId() ?? undefined}
         />
       )}
-      {/* 积分和头像合在一个胶囊里，头像 32px，比原来的 40px 小一圈，不抢积分的视线（设计稿 6.15） */}
-      <ChromePill>
-        {showCredits && (
-          <>
-            <CreditsMenu personal />
-            <ChromeSeparator />
-          </>
-        )}
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger
-            render={<ChromeButton aria-label="账户" className="size-9 min-w-9 px-0" />}
-          >
-            {me ? (
-              <UserAvatar userId={me.id} name={username ?? ""} src={me.avatarUrl} size={32} />
-            ) : (
-              <span className="bg-muted-foreground grid size-8 place-items-center rounded-full text-sm font-semibold text-white uppercase">
-                {username?.slice(0, 1) ?? "我"}
-              </span>
-            )}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" sideOffset={10} className="w-52">
-            {username && (
-              <DropdownMenuGroup>
-                <DropdownMenuLabel className="truncate">{username}</DropdownMenuLabel>
-              </DropdownMenuGroup>
-            )}
-            <DropdownMenuItem onClick={() => navigate("/profile")}>
-              <User />
-              个人中心
-            </DropdownMenuItem>
-            {showAdmin && (
-              <DropdownMenuItem onClick={() => navigate("/admin/ai")}>
-                <ShieldCheck />
-                管理后台
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onClick={logout}>
-              <LogOut />
-              退出登录
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </ChromePill>
+      {(showCredits || !studioEmbed) && (
+        <ChromePill>
+          {showCredits && <CreditsMenu personal />}
+          {showCredits && !studioEmbed && <ChromeSeparator />}
+          {!studioEmbed && (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger
+                render={<ChromeButton aria-label="账户" className="size-9 min-w-9 px-0" />}
+              >
+                {me ? (
+                  <UserAvatar userId={me.id} name={username ?? ""} src={me.avatarUrl} size={32} />
+                ) : (
+                  <span className="bg-muted-foreground grid size-8 place-items-center rounded-full text-sm font-semibold text-white uppercase">
+                    {username?.slice(0, 1) ?? "我"}
+                  </span>
+                )}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sideOffset={10} className="w-52">
+                {username && (
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="truncate">{username}</DropdownMenuLabel>
+                  </DropdownMenuGroup>
+                )}
+                <DropdownMenuItem onClick={() => navigate("/profile")}>
+                  <User />
+                  个人中心
+                </DropdownMenuItem>
+                {showAdmin && (
+                  <DropdownMenuItem onClick={() => navigate("/admin/ai")}>
+                    <ShieldCheck />
+                    管理后台
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onClick={logout}>
+                  <LogOut />
+                  退出登录
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </ChromePill>
+      )}
     </div>
   );
 }

@@ -43,5 +43,8 @@ export const TAP_CARD = { scale: 0.985 } as const;
 export const STAGGER = 0.03;
 export const STAGGER_MAX = 6;
 
+/** 项目页沿用「错峰飞行」原型的卡片出发间隔。 */
+export const PROJECT_ENTRY_STAGGER_MS = 50;
+
 /** 节点内容加载占位要等这么久才出现：缓存命中等很快返回的场景不该闪一块灰 */
 export const SKELETON_DELAY = 0.15;

@@ -4,6 +4,7 @@ import { createPersonalCanvasSession } from "@/hooks/canvas-session-factories";
 import { useCreatePersonalCanvas } from "@/hooks/use-create-personal-canvas";
 import { useNavigate } from "react-router";
 import { canvasNotice } from "@/utils/pet/notice";
+import { studioEmbed } from "@/utils/studio-embed";
 import { usePersonalTaskAdapter } from "@/hooks/use-canvas-task-adapters";
 import {
   canvasMemberRequests,
@@ -31,7 +32,7 @@ function useLeavePersonalCanvas(
       canvasNotice("error", "还有内容没保存上，已留在当前画布", { id: "leave-save-failed" });
       return;
     }
-    current.navigate("/");
+    current.navigate(studioEmbed ? "/canvases" : "/");
   }, []);
 }
 

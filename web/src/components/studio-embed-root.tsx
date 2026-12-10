@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { applyTheme } from "@/lib/theme";
+import { resolvedTheme, subscribeTheme } from "@/lib/theme";
+import { useSettingsStore } from "@/store/settings";
 import {
   exchangeStudioTicket,
   studioClear,
@@ -34,7 +35,7 @@ export function StudioEmbedRoot({ children }: { children: ReactNode }) {
         void navigation.current(msg.path, { replace: true });
       }
       if (msg.type === "THEME_SYNC" && (msg.theme === "light" || msg.theme === "dark"))
-        applyTheme(msg.theme);
+        useSettingsStore.getState().updateSettings("theme", msg.theme);
       if (msg.type === "AUTH_LOGOUT") {
         loggedOut.current = true;
         studioClear();
@@ -44,13 +45,20 @@ export function StudioEmbedRoot({ children }: { children: ReactNode }) {
       }
     };
     window.addEventListener("message", listener);
+    const reportTheme = (theme: ReturnType<typeof resolvedTheme>) =>
+      studioMessage("THEME_CHANGED", { theme });
+    const unsubscribeTheme = subscribeTheme(reportTheme);
     studioMessage("READY");
+    reportTheme(resolvedTheme());
     void studioRefresh(true).then((ok) => {
       if (loggedOut.current) return;
       setFailed(!ok);
       setAuthenticated(ok);
     });
-    return () => window.removeEventListener("message", listener);
+    return () => {
+      unsubscribeTheme();
+      window.removeEventListener("message", listener);
+    };
   }, []);
 
   useEffect(() => {

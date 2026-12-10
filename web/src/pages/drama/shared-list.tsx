@@ -1,9 +1,11 @@
 import service from "@/utils/requests/service";
 import { CanvasCover } from "@/components/home/canvas-cover";
+import { ProjectGridEntrance } from "@/components/home/project-grid";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { canvasSharing, dramaSharing, type SharedDrama } from "@/api/drama/share";
 import { Button } from "@/components/ui/button";
+import { studioEmbed } from "@/utils/studio-embed";
 
 function SharedCover({ item }: { item: SharedDrama }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -35,7 +37,7 @@ function SharedCover({ item }: { item: SharedDrama }) {
   }, [item.id, item.cover_asset]);
   return (
     <div className="aspect-16/10 overflow-hidden rounded-lg">
-      <CanvasCover id={item.id} coverUrl={url} />
+      <CanvasCover id={item.id} coverUrl={url} projectStyle={studioEmbed} />
     </div>
   );
 }
@@ -95,13 +97,17 @@ export function SharedDramaList({
       active = false;
     };
   }, [canvas, keyword, request]);
-  return (
+  const content = (
     <>
       {items.map((item) => (
         <Link
           key={item.id}
           to={`/${canvas ? "canvas" : "drama"}/${item.id}/${canvas && item.role === "editor" ? "collaboration" : "reader"}`}
-          className="border-border hover:bg-chrome-hover grid min-w-0 gap-2 rounded-xl border p-5"
+          className={
+            studioEmbed
+              ? "hover:bg-chrome-hover grid min-w-0 gap-2 rounded-2xl text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              : "border-border hover:bg-chrome-hover grid min-w-0 gap-2 rounded-xl border p-5"
+          }
         >
           {canvas && <SharedCover key={item.cover_asset} item={item} />}
           <strong className="truncate">{item.title}</strong>
@@ -110,7 +116,13 @@ export function SharedDramaList({
           </span>
         </Link>
       ))}
-      <div className="col-span-full flex justify-center py-6 text-sm text-muted-foreground">
+      <div
+        className={
+          studioEmbed && !busy && !result?.error && !items.length && !keyword
+            ? "shared-empty"
+            : "col-span-full flex justify-center py-6 text-sm text-muted-foreground"
+        }
+      >
         {busy ? (
           "加载中…"
         ) : result?.error ? (
@@ -120,6 +132,8 @@ export function SharedDramaList({
         ) : items.length === 0 ? (
           keyword ? (
             `没有找到匹配的${canvas ? "画布" : "短剧"}`
+          ) : studioEmbed ? (
+            "还没有共享项目"
           ) : (
             `还没有人与你共享${canvas ? "画布" : "短剧"}`
           )
@@ -130,5 +144,12 @@ export function SharedDramaList({
         ) : null}
       </div>
     </>
+  );
+  return studioEmbed ? (
+    <ProjectGridEntrance className="contents" ready={!busy && !result?.error && items.length > 0}>
+      {content}
+    </ProjectGridEntrance>
+  ) : (
+    content
   );
 }

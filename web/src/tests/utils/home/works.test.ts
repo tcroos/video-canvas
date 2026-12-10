@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { mixWorks, parseWorksScope } from "@/utils/home/works";
+import { mixWorks, parseWorksScope, worksScopeSearchParams } from "@/utils/home/works";
 
 describe("作品页的范围（地址栏 ?scope=）", () => {
   test("认得全部、个人画布、个人短剧、个人营销片", () => {
@@ -15,6 +15,22 @@ describe("作品页的范围（地址栏 ?scope=）", () => {
     expect(parseWorksScope(null)).toBe("mine");
     expect(parseWorksScope("shared")).toBe("mine");
     expect(parseWorksScope("xx")).toBe("mine");
+  });
+});
+
+describe("嵌入页作品范围恢复", () => {
+  test("从经典画布切回高级画布时，明确写入 mine", () => {
+    const params = new URLSearchParams(worksScopeSearchParams("mine", true));
+    expect(parseWorksScope(params.get("scope") ?? "classic")).toBe("mine");
+  });
+
+  test("进入经典画布时显式分类优先于记住的高级画布", () => {
+    const params = new URLSearchParams(worksScopeSearchParams("classic", true));
+    expect(parseWorksScope(params.get("scope") ?? "mine")).toBe("classic");
+  });
+
+  test("独立站仍可省略默认分类", () => {
+    expect(worksScopeSearchParams("mine", false)).toEqual({});
   });
 });
 

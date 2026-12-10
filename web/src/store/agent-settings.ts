@@ -21,6 +21,9 @@ export type PetSettings = {
 
 export const DEFAULT_PET_SETTINGS: PetSettings = { mode: "lively", anchor: null, skin: "xiaojing" };
 
+/** 已随包发布的桌宠皮肤；存储里出现不存在的皮肤（如早期实验残留）时回退默认 */
+const KNOWN_PET_SKINS: readonly string[] = ["xiaojing"];
+
 const PET_MODES: readonly PetMode[] = ["lively", "quiet", "hidden"];
 const PET_CORNERS: readonly PetCorner[] = ["br", "bl", "tr", "tl"];
 
@@ -43,7 +46,7 @@ function normalizePet(raw: unknown): PetSettings {
     anchor: anchorOk
       ? { corner: a.corner as PetCorner, dx: a.dx as number, dy: a.dy as number }
       : null,
-    skin: typeof src.skin === "string" && src.skin ? src.skin : DEFAULT_PET_SETTINGS.skin,
+    skin: typeof src.skin === "string" && KNOWN_PET_SKINS.includes(src.skin) ? src.skin : DEFAULT_PET_SETTINGS.skin,
   };
 }
 
@@ -89,6 +92,10 @@ export const useAgentSettings = create<AgentSettings>()(
       name: "video-canvas-agent-settings",
       version: 1,
       migrate: (persisted, version) => migrateAgentSettings(persisted, version) as AgentSettings,
+      merge: (persisted, current) => {
+        const base = isRecord(persisted) ? persisted : {};
+        return { ...current, ...(base as Partial<AgentSettings>), pet: normalizePet(base.pet) };
+      },
     },
   ),
 );

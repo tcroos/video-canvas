@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate, Outlet, useLocation } from "react-router
 import SharedCanvasReader from "@/pages/canvas/shared-reader";
 import CollaborationPage from "@/pages/canvas/collaboration";
 import { DialogHost } from "@/components/dialog-host";
+import { CLIAgentDialog } from "@/components/cli/cli-agent-dialog";
 import { WsRuntime } from "@/components/ws-runtime";
 import AdminLayout from "@/pages/admin/layout";
 import ChannelsPage from "@/pages/admin/ai/channels";
@@ -44,7 +45,7 @@ import PayReturn from "@/pages/pay/return";
 import Profile from "@/pages/profile";
 import { useMeStore } from "@/store/me";
 import { getToken } from "@/utils/storage/token";
-import { studioEmbed } from "@/utils/studio-embed";
+import { studioEmbed, studioMessage } from "@/utils/studio-embed";
 import { StudioEmbedRoot } from "@/components/studio-embed-root";
 import CLIPage from "@/pages/cli";
 import CLIDocsPage from "@/pages/cli/docs";
@@ -82,8 +83,26 @@ function RequireAuth() {
   );
 }
 
+function reportStudioCliReady(title: HTMLHeadingElement | null) {
+  if (title) studioMessage("CLI_READY");
+}
+
 /** 根布局：全站弹窗挂在路由里面，弹窗内可以用 Link / useNavigate */
 function RootLayout() {
+  const { pathname } = useLocation();
+  if (studioEmbed && pathname === "/studio-cli")
+    return (
+      <div data-studio-cli>
+        <CLIAgentDialog
+          open
+          title="在你的 Agent 里用RainMind创作"
+          titleRef={reportStudioCliReady}
+          onOpenChange={(open) => {
+            if (!open) studioMessage("CLI_CLOSE");
+          }}
+        />
+      </div>
+    );
   if (studioEmbed)
     return (
       <StudioEmbedRoot>
@@ -104,6 +123,7 @@ export const router = createBrowserRouter([
     element: <RootLayout />,
     children: [
       { path: "/studio-admin", element: <StudioAdminLogin /> },
+      { path: "/studio-cli", element: <Navigate to="/cli" replace /> },
       {
         path: "/login",
         element: <Login />,
