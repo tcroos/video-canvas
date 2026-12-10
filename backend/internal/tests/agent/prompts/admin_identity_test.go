@@ -12,7 +12,7 @@ import (
 // 后台助手和画布助手是同一个 Agent「小镜」：身份一致，只是知道自己此刻在后台、手里是后台的工具。
 func TestAdmin_SameIdentityAsCanvas(t *testing.T) {
 	got := prompts.Admin([]byte(`{}`))
-	for _, want := range []string{"小镜", "连镜", "后台"} {
+	for _, want := range []string{"RainMind 助手", "RainMind", "后台"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("后台提示词应包含 %q", want)
 		}
@@ -24,7 +24,7 @@ func TestAdmin_SameIdentityAsCanvas(t *testing.T) {
 		}
 	}
 	// 身份是第一句：问「你是谁」时先说自己是小镜
-	if first, _, _ := strings.Cut(strings.TrimSpace(got), "\n"); !strings.Contains(first, "小镜") {
+	if first, _, _ := strings.Cut(strings.TrimSpace(got), "\n"); !strings.Contains(first, "RainMind 助手") {
 		t.Fatalf("身份要在第一行写明，实际第一行：%s", first)
 	}
 }

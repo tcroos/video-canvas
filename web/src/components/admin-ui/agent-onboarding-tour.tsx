@@ -10,13 +10,13 @@ import "./agent-onboarding-tour.css";
 
 /** 引导气泡的实际文案和对应页面锚点。 */
 const COPY = {
-  intro: ["overview", "配置 Agent 模型", "先启用一个 Agent 模型，让小镜可以开始对话。", "去配置"],
+  intro: ["overview", "配置 Agent 模型", "先启用一个 Agent 模型，让 RainMind 助手可以开始对话。", "去配置"],
   "new-channel": ["new-channel", "新增渠道", "填写供应商的 Base URL 和 API Key。", "新增渠道"],
   key: ["key", "设置 API Key", "使用渠道凭证表单保存 API Key。", "设置 Key"],
   "enable-channel": [
     "enable-channel",
     "启用渠道",
-    "先启用渠道，才能让小镜使用其中的 Agent 模型。",
+    "先启用渠道，才能让 RainMind 助手使用其中的 Agent 模型。",
     "启用渠道",
   ],
   select: ["channel-list", "使用已有渠道", "已有可用渠道，可以直接配置 Agent 模型。", "前往渠道"],
@@ -38,9 +38,9 @@ const COPY = {
   retry: ["guide", "暂时无法检查 Agent 模型", "重新读取可用的 Agent 模型清单。", "重试"],
   assistant: [
     "assistant",
-    "打开小镜",
-    "可以让小镜接入生图或视频模型、调整定价、排查任务。修改配置前，小镜会请你确认。",
-    "打开小镜",
+    "打开 RainMind 助手",
+    "可以让 RainMind 助手接入生图或视频模型、调整定价、排查任务。修改配置前，RainMind 助手会请你确认。",
+    "打开 RainMind 助手",
   ],
 } as const;
 
@@ -60,7 +60,7 @@ type TourProps = {
   onRetryChannels: () => void;
   /** 前往渠道或打开模型。 */
   onChannels: (options?: ChannelsPageQuery) => void;
-  /** 打开小镜。 */
+  /** 打开 RainMind 助手。 */
   onOpenAssistant: () => void;
 };
 

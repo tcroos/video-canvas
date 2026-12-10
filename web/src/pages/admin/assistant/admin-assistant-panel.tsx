@@ -22,7 +22,7 @@ const FEATURES = { attachments: "images", mentions: false, models: false, skills
 
 /** 后台快捷入口只预填与管理任务相关的提示词。 */
 const EMPTY_COPY: AgentEmptyCopy = {
-  title: "小镜助手",
+  title: "RainMind 助手",
   starters: [
     {
       icon: Settings2,

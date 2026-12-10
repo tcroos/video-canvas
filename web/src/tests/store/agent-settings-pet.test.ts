@@ -73,4 +73,12 @@ describe("persist 迁移 migrateAgentSettings", () => {
     expect(migrateAgentSettings(null, 0)).toEqual({ pet: DEFAULT_PET_SETTINGS });
     expect(migrateAgentSettings("x", 0)).toEqual({ pet: DEFAULT_PET_SETTINGS });
   });
+
+  test("存储里是不存在的皮肤（早期实验残留）：回退到默认小镜", () => {
+    const out = migrateAgentSettings(
+      { pet: { mode: "lively", anchor: null, skin: "garfield-lasagna" } },
+      1,
+    ) as { pet: unknown };
+    expect(out.pet).toEqual(DEFAULT_PET_SETTINGS);
+  });
 });

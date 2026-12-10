@@ -18,14 +18,14 @@ export function OnboardingSteps() {
   if (ready && progress !== "started") return null;
 
   const failed = availability === "error";
-  const label = failed ? "重试" : ready ? "打开小镜" : "配置 Agent";
+  const label = failed ? "重试" : ready ? "打开 RainMind 助手" : "配置 Agent";
 
   return (
     <section
-      aria-label="开始使用小镜"
+      aria-label="开始使用 RainMind 助手"
       className={cn(GLASS_PANEL, "mb-4 flex flex-wrap items-center gap-3 rounded-2xl p-4")}
     >
-      <h2 className="text-sm font-semibold">开始使用小镜</h2>
+      <h2 className="text-sm font-semibold">开始使用 RainMind 助手</h2>
       <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
         {failed ? (
           <span>暂时无法检查 Agent 模型</span>
@@ -36,7 +36,7 @@ export function OnboardingSteps() {
               {ready ? "Agent 模型已启用" : "配置 Agent 模型"}
             </span>
             <ArrowRight aria-hidden className="size-3.5" />
-            <span>打开小镜</span>
+            <span>打开 RainMind 助手</span>
           </>
         )}
       </div>

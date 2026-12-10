@@ -23,7 +23,7 @@ function Steps({ enableModel }: { enableModel: () => void }) {
       <button data-admin-tour="guide" onClick={(event) => start(event.currentTarget)}>
         新手导航
       </button>
-      <button data-admin-tour="assistant">小镜</button>
+      <button data-admin-tour="assistant">RainMind 助手</button>
       {channels && (
         <button data-admin-tour="new-model" onClick={() => setEditing(true)}>
           新增模型
@@ -95,7 +95,7 @@ test("新手导航可从其他后台页开始，等表单退出后再交接给�
     await dom.flush(25);
     expect(selector(".driver-popover")).toBeNull();
     await dom.click(selector("[data-close]"));
-    await waitForTitle(dom, "打开小镜");
+    await waitForTitle(dom, "打开 RainMind 助手");
     await next();
     await dom.flush(180);
     expect(useAdminStore.getState().assistantOpen).toBe(true);

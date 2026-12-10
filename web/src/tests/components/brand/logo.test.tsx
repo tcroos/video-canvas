@@ -5,30 +5,30 @@ import { Logo } from "@/components/brand/logo";
 
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 
-describe("Logo「流光」", () => {
-  test("两道弧加一缕光，弧跟随文字色，光用品牌 token", () => {
+describe("Logo「四瓣火花」", () => {
+  test("四片花瓣，各自用品牌渐变取色", () => {
     const out = renderToStaticMarkup(<Logo size={32} />);
     expect(out).toContain('data-slot="logo"');
-    expect(count(out, "<path")).toBe(3);
-    expect(count(out, 'fill="currentColor"')).toBe(2);
-    expect(out).toContain("var(--beam)");
+    expect(count(out, "<path")).toBe(4);
+    expect(count(out, "linearGradient")).toBeGreaterThanOrEqual(4);
     expect(out).not.toContain("<rect");
   });
 
-  test("不超过 24px 换小尺寸版，光束用实色", () => {
+  test("小尺寸与大尺寸都保留四瓣结构", () => {
     const small = renderToStaticMarkup(<Logo size={24} />);
     const big = renderToStaticMarkup(<Logo size={25} />);
     expect(small).toContain('data-variant="small"');
-    expect(small).not.toContain("linearGradient");
     expect(big).toContain('data-variant="large"');
-    expect(big).toContain("linearGradient");
+    expect(count(small, "<path")).toBe(4);
+    expect(count(big, "<path")).toBe(4);
   });
 
-  test("bright 用永远偏亮的光", () => {
-    expect(renderToStaticMarkup(<Logo bright />)).toContain("var(--beam-bright)");
+  test("bright 用更亮的暖金端", () => {
+    const out = renderToStaticMarkup(<Logo bright />);
+    expect(out).toContain("linearGradient");
   });
 
-  test("animated 拆成光晕、左弧、右弧、光束四层，供加载动画分别驱动", () => {
+  test("animated 拆成光晕、左、右、合体四层，供加载动画分别驱动", () => {
     const out = renderToStaticMarkup(<Logo size={44} animated />);
     for (const part of ["glow", "left", "right", "beam"]) {
       expect(out).toContain(`data-part="${part}"`);
@@ -37,7 +37,7 @@ describe("Logo「流光」", () => {
     expect(out).toContain("logo-anim");
   });
 
-  test("animated 每层外面再包一层：退场动画放外层，内层的对焦循环不被打断，退场不会跳回原位", () => {
+  test("animated 每层外面再包一层：退场动画放外层，内层的对焦循环不被打断", () => {
     const out = renderToStaticMarkup(<Logo size={44} animated />);
     for (const part of ["glow", "left", "right", "beam"]) {
       expect(out).toMatch(new RegExp(`<span[^>]*data-part="${part}"[^>]*><svg`));

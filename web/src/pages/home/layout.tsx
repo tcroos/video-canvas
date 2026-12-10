@@ -58,7 +58,7 @@ export default function HomeLayout() {
     <MotionConfig reducedMotion="user">
       <SidebarProvider
         data-shell="home"
-        className="home-theme"
+        className={studioEmbed ? undefined : "home-theme"}
         data-view-transitioning={transitioning || undefined}
         /** 展开 240px；收起时图标栏 48px，inset 外框再加两侧各 8px，40px 的图标按钮居中 */
         style={{ "--sidebar-width": "15rem", "--sidebar-width-icon": "3rem" } as CSSProperties}

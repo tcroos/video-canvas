@@ -25,7 +25,7 @@ export type AgentEmptyCopy = {
 };
 
 const DEFAULT_COPY: AgentEmptyCopy = {
-  title: "小镜助手",
+  title: "RainMind 助手",
   subtitle: "从当前画布开始创作。生成和删除操作会先请你确认。",
   starters: [
     {

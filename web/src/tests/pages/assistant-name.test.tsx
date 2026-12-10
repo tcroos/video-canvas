@@ -11,15 +11,15 @@ import { AgentLauncher } from "@/pages/canvas/chrome/agent-launcher";
  */
 describe("助手统一叫小镜", () => {
   test("名字常量", () => {
-    expect(ASSISTANT_NAME).toBe("小镜");
+    expect(ASSISTANT_NAME).toBe("RainMind 助手");
   });
 
   test("画布右下角入口显示小镜", () => {
     const html = renderToStaticMarkup(
       <AgentLauncher open={false} available running={false} onToggle={() => {}} />,
     );
-    expect(html).toContain(">小镜<");
-    expect(html).toContain('aria-label="小镜"');
+    expect(html).toContain(">RainMind 助手<");
+    expect(html).toContain('aria-label="RainMind 助手"');
     expect(html).not.toContain(">Agent<");
   });
 
@@ -28,7 +28,7 @@ describe("助手统一叫小镜", () => {
     expect(html).toContain('data-slot="logo"');
     expect(html).toContain('aria-controls="admin-assistant"');
     expect(html).not.toContain("<kbd");
-    expect(html).toContain(">小镜<");
-    expect(html).toContain('aria-label="小镜"');
+    expect(html).toContain(">RainMind 助手<");
+    expect(html).toContain('aria-label="RainMind 助手"');
   });
 });

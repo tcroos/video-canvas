@@ -32,7 +32,7 @@ export function CollaborationAgentSuggestions({ canvasId, epoch, open, setOpen, 
         className="flex max-h-[min(88svh,680px)] flex-col sm:max-w-lg"
       >
         <DialogHeader>
-          <DialogTitle>小镜协作建议</DialogTitle>
+          <DialogTitle>RainMind 协作建议</DialogTitle>
           <DialogDescription>比较当前内容，再选择应用或放弃建议。</DialogDescription>
         </DialogHeader>
         <DialogSession open={open}>
@@ -68,7 +68,7 @@ function SuggestionList({
       () => {
         if (!request.signal.aborted) {
           setItems(null);
-          setMessage("无法读取小镜建议，请刷新后重试。");
+          setMessage("无法读取 RainMind 建议，请刷新后重试。");
         }
       },
     );
@@ -116,7 +116,7 @@ function SuggestionList({
                 {recordId} · {field}
               </strong>
               <p>当前内容　{compareValue(current)}</p>
-              <p>小镜建议　{compareValue(proposed)}</p>
+              <p>RainMind 建议　{compareValue(proposed)}</p>
             </div>
           ))}
           <div className="flex flex-wrap gap-2">

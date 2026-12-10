@@ -19,7 +19,7 @@ describe("AgentEmpty：副标题可选", () => {
   test("画布欢迎区显示品牌标识与三个创作入口", () => {
     const html = renderToStaticMarkup(<AgentEmpty onStarter={() => {}} />);
     expect(html).toContain('data-slot="logo"');
-    expect(html).toContain("小镜助手");
+    expect(html).toContain("RainMind 助手");
     expect(html).toContain("剧本拆分镜");
     expect(html).toContain("人物资产清单");
     expect(html).toContain("按场景整理画布");
@@ -31,7 +31,7 @@ describe("AgentEmpty：副标题可选", () => {
         onStarter={() => {}}
         branded
         copy={{
-          title: "小镜助手",
+          title: "RainMind 助手",
           starters: [{ ...starters[0], label: "查看配置" }],
           hint: null,
         }}

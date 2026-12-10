@@ -54,15 +54,20 @@ export const CLI_FEATURE_GROUPS: string[][] = [
  * 「连镜 CLI」弹窗：一张画布 CLI 卡片，复制给 Agent 的整段安装提示（见 utils/cli/install.ts）。
  * 常驻挂载，用 open 开关，正文由 DialogSession 包住（coding-standards 6.3）。
  * @param copy 复制动作，默认复制本站的安装提示并弹 toast；测试里传假的
+ * @param titleRef 供嵌入宿主在标题挂载后显示弹窗
  */
 export function CLIAgentDialog({
   open,
   onOpenChange,
   copy = () => copyCLIAgentPrompt(),
+  title = "在你的 Agent 里用连镜创作",
+  titleRef,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   copy?: () => Promise<boolean>;
+  title?: string;
+  titleRef?: (element: HTMLHeadingElement | null) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -73,8 +78,11 @@ export function CLIAgentDialog({
         <DialogSession open={open}>
           <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-12 pb-8 sm:px-12 sm:pt-14 sm:pb-12">
             <AgentStack />
-            <DialogTitle className="mt-8 text-center text-3xl font-semibold tracking-tight">
-              在你的 Agent 里用连镜创作
+            <DialogTitle
+              ref={titleRef}
+              className="mt-8 text-center text-3xl font-semibold tracking-tight"
+            >
+              {title}
             </DialogTitle>
             <DialogDescription className="text-muted-foreground mt-3 text-center text-sm">
               支持日常创作、批量生产，适用主流终端 Agent

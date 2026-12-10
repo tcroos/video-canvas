@@ -242,7 +242,7 @@ export function CollaborationWorkbench({
         id: "agent-suggestions",
         placement: "header",
         capability: "open-agent",
-        label: "小镜协作建议",
+        label: "RainMind 协作建议",
         icon: <Sparkles />,
         onInvoke: () => setSuggestionsOpen(true),
       },

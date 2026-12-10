@@ -72,7 +72,7 @@ describe("总览 · 小镜新手导航", () => {
       </MemoryRouter>,
     );
     try {
-      const guide = () => view.container.querySelector('[aria-label="开始使用小镜"]');
+      const guide = () => view.container.querySelector('[aria-label="开始使用 RainMind 助手"]');
       expect(guide()?.textContent).toContain("配置 Agent");
       expect(guide()?.textContent).not.toContain("Agent 模型已启用");
 
@@ -88,9 +88,9 @@ describe("总览 · 小镜新手导航", () => {
       try {
         models = [{ key: "agent-1", name: "Agent" }];
         await dom.click(pending.container.querySelector("[data-refresh]"));
-        const pendingGuide = () => pending.container.querySelector('[aria-label="开始使用小镜"]');
+        const pendingGuide = () => pending.container.querySelector('[aria-label="开始使用 RainMind 助手"]');
         expect(pendingGuide()?.textContent).toContain("Agent 模型已启用");
-        expect(pendingGuide()?.querySelector("button")?.textContent).toBe("打开小镜");
+        expect(pendingGuide()?.querySelector("button")?.textContent).toBe("打开 RainMind 助手");
         await dom.click(pendingGuide()?.querySelector("button"));
         expect(useAdminStore.getState().assistantOpen).toBe(true);
         expect(pendingGuide()).toBeNull();
@@ -172,7 +172,7 @@ test("总览卡片以内容宽度调整列数，窄卡片的待处理操作可�
       </MemoryRouter>,
     );
     try {
-      expect(view.container.querySelector('[aria-label="开始使用小镜"]')?.textContent).toContain(
+      expect(view.container.querySelector('[aria-label="开始使用 RainMind 助手"]')?.textContent).toContain(
         "配置 Agent",
       );
       const cards = view.container.querySelector('[aria-label="调用与渠道"]');
