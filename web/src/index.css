@@ -390,6 +390,10 @@
   html {
     @apply font-sans;
   }
+
+  html:has([data-studio-cli]) body {
+    background: transparent;
+  }
 }
 /* React Flow 的内置控件跟随项目主题：这些变量指向 shadcn token，
    所以 .dark 切换时控制条会自动换色，不用额外写暗色样式。
